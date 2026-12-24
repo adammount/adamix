@@ -4,8 +4,8 @@
 		"node_modules",
 		"test",
 		"dist",
-		"seeder",
 		"prisma.config.ts",
+		"vitest.config.mts",
 		"**/*spec.ts"
 	]
 }

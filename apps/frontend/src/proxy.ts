@@ -1,23 +1,44 @@
-import type { NextRequest } from 'next/server'
+import createLocaleProxy from 'next-intl/middleware'
+import { type NextRequest, NextResponse } from 'next/server'
 
-import { PAGE } from './config/public-page.config'
-import { STUDIO_PAGE } from './config/studio-page'
-import { protectLoginPages } from './server-actions/middlewares/protect-login.middleware'
-import { protectStudio } from './server-actions/middlewares/protect-studio.middleware'
+import { PAGE } from '@/shared/config/public-page'
+import { SESSION_HINT_COOKIE, SESSION_HINT_DAYS } from '@/shared/config/session-hint'
+import { STUDIO_PAGE } from '@/shared/config/studio-page'
+import { routing } from '@/shared/i18n/routing'
+
+import { getSession } from './app/_proxy/get-session'
+
+const PROTECTED_PATTERN = /^\/(studio|my|admin|auth)(\/|$)/
+
+const handleLocale = createLocaleProxy(routing)
 
 export async function proxy(request: NextRequest) {
-	const url = new URL(request.url)
-	const pathname = url.pathname
+	const { pathname } = request.nextUrl
+	if (!PROTECTED_PATTERN.test(pathname)) return handleLocale(request)
 
-	if (pathname.includes(STUDIO_PAGE.HOME) || pathname.includes('/my')) {
-		return protectStudio(request)
+	const { isAuthorized, setCookies } = await getSession(request)
+
+	const isAuthPage = pathname.startsWith(PAGE.AUTH)
+	const isAllowed = isAuthPage ? !isAuthorized : isAuthorized
+
+	const response = isAllowed
+		? handleLocale(request)
+		: NextResponse.redirect(new URL(isAuthPage ? STUDIO_PAGE.HOME : PAGE.AUTH, request.url))
+
+	if (isAuthorized && !request.cookies.has(SESSION_HINT_COOKIE)) {
+		response.cookies.set(SESSION_HINT_COOKIE, '1', {
+			maxAge: SESSION_HINT_DAYS * 24 * 60 * 60,
+			sameSite: 'lax'
+		})
 	}
 
-	if (pathname.includes(PAGE.AUTH)) {
-		return protectLoginPages(request)
-	}
+	setCookies.forEach(cookie => response.headers.append('Set-Cookie', cookie))
+
+	return response
 }
 
 export const config = {
-	matcher: ['/studio/:path*', '/auth/:path*', '/my/:path*']
+	matcher: [
+		'/((?!(?:api|uploads|images|fonts|_next)/|sw\\.js|manifest\\.json|robots\\.txt|sitemap\\.xml|favicon\\.ico).*)'
+	]
 }

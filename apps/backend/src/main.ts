@@ -1,7 +1,7 @@
 import { RequestMethod, ValidationPipe } from '@nestjs/common'
 import { NestFactory } from '@nestjs/core'
 import { NestExpressApplication } from '@nestjs/platform-express'
-import * as cookieParser from 'cookie-parser'
+import cookieParser from 'cookie-parser'
 import helmet from 'helmet'
 import { AppModule } from './app.module'
 import { IS_DEV_ENV } from './utils/is-dev.util'
@@ -16,10 +16,13 @@ async function bootstrap() {
 	app.enableShutdownHooks()
 
 	app.setGlobalPrefix('api', {
-		exclude: [{ path: 'verify-email', method: RequestMethod.GET }]
+		exclude: [
+			{ path: 'verify-email', method: RequestMethod.GET },
+			{ path: 'uploads/*path', method: RequestMethod.GET }
+		]
 	})
 
-	app.useGlobalPipes(new ValidationPipe({ transform: true }))
+	app.useGlobalPipes(new ValidationPipe({ transform: true, whitelist: true }))
 
 	app.use(helmet({ contentSecurityPolicy: IS_DEV_ENV ? false : undefined }))
 	app.use(cookieParser())
@@ -29,6 +32,7 @@ async function bootstrap() {
 		credentials: true
 	})
 
+	app.set('trust proxy', Number(process.env.TRUST_PROXY_HOPS ?? 1))
 	app.disable('x-powered-by')
 
 	await app.listen(process.env.PORT || 4200)

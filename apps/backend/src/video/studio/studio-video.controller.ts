@@ -1,3 +1,7 @@
+import { Auth } from '@/auth/decorators/auth.decorator'
+import { PaginationQueryDto } from '@/dto/pagination.dto'
+import type { Channel } from '@/generated/prisma'
+import { CurrentUser } from '@/user/decorators/user.decorator'
 import {
 	Body,
 	Controller,
@@ -7,76 +11,54 @@ import {
 	Param,
 	Post,
 	Put,
-	Query,
-	UsePipes,
-	ValidationPipe
+	Query
 } from '@nestjs/common'
-import { Auth } from 'src/auth/decorators/auth.decorator'
-
-import { PaginationQueryDto } from '@/dto/pagination.dto'
-import { CurrentUser } from '@/user/decorators/user.decorator'
-import { Channel } from '@/generated/prisma'
 import { CreateVideoDto, UpdateVideoDto } from '../dto/video.dto'
 import { StudioVideoService } from './studio-video.service'
 
-@Controller('/studio/videos')
+@Auth()
+@Controller('studio/videos')
 export class StudioVideoController {
 	constructor(private readonly studioVideoService: StudioVideoService) {}
 
 	@Get()
-	@Auth()
-	async getAll(
-		@CurrentUser('channel') channel: Channel | undefined,
-		@Query() { limit, page, searchTerm }: PaginationQueryDto
+	getAll(
+		@CurrentUser('channel') channel: Channel | null,
+		@Query() pagination: PaginationQueryDto
 	) {
-		return this.studioVideoService.getAll(
-			channel?.id ?? '',
-			searchTerm,
-			page,
-			limit
-		)
+		return this.studioVideoService.getAll(channel?.id, pagination)
 	}
 
 	@Get(':id')
-	@Auth()
-	async get(
-		@CurrentUser('channel') channel: Channel | undefined,
+	byId(
+		@CurrentUser('channel') channel: Channel | null,
 		@Param('id') id: string
 	) {
-		return this.studioVideoService.byId(channel?.id ?? '', id)
+		return this.studioVideoService.byId(channel?.id, id)
 	}
 
-	@UsePipes(new ValidationPipe())
 	@Post()
 	@HttpCode(200)
-	@Auth()
-	async create(
-		@CurrentUser('id') userId: string,
-		@CurrentUser('channel') channel: Channel | undefined,
-		@Body() dto: CreateVideoDto
-	) {
-		return this.studioVideoService.create(channel?.id ?? '', dto, userId)
+	create(@CurrentUser('id') userId: string, @Body() dto: CreateVideoDto) {
+		return this.studioVideoService.create(userId, dto)
 	}
 
-	@UsePipes(new ValidationPipe())
 	@Put(':id')
 	@HttpCode(200)
-	@Auth()
-	async update(
-		@CurrentUser('channel') channel: Channel | undefined,
+	update(
+		@CurrentUser('channel') channel: Channel | null,
 		@Param('id') id: string,
 		@Body() dto: UpdateVideoDto
 	) {
-		return this.studioVideoService.update(channel?.id ?? '', id, dto)
+		return this.studioVideoService.update(channel?.id, id, dto)
 	}
 
 	@Delete(':id')
 	@HttpCode(200)
-	@Auth()
-	async delete(
-		@CurrentUser('channel') channel: Channel | undefined,
+	delete(
+		@CurrentUser('channel') channel: Channel | null,
 		@Param('id') id: string
 	) {
-		return this.studioVideoService.delete(channel?.id ?? '', id)
+		return this.studioVideoService.delete(channel?.id, id)
 	}
 }

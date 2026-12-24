@@ -1,210 +1,97 @@
-import { BadRequestException, Injectable } from '@nestjs/common'
-
-import { EnumVideoPlayerQuality } from '@/video/dto/video.types'
-import * as ffmpeg from 'fluent-ffmpeg'
-import { ensureDir, writeFile } from 'fs-extra'
-import * as path from 'path'
-import { generateFilename } from './generate-filename'
-import { IFile, IMediaResponse } from './media.interface'
-import { IResolution, RESOLUTIONS } from './resolution.data'
+import {
+	STORAGE_PROVIDER,
+	type StorageProvider
+} from '@/storage/storage.provider'
+import { BadRequestException, Inject, Injectable, Logger } from '@nestjs/common'
+import { randomUUID } from 'crypto'
+import { remove } from 'fs-extra'
+import { matchesSignature, readFileHeader } from './file-signature.util'
+import { ImageService } from './image.service'
+import {
+	MAX_IMAGE_SIDE,
+	MAX_IMAGE_SIZE,
+	type ImageFolder,
+	type MediaFolder
+} from './media.constants'
+import type { IMediaResponse } from './media.interface'
+import { getAvailableResolutions } from './resolution.data'
+import { TranscoderService } from './transcoder.service'
+import { VideoProcessingService } from './video-processing.service'
 
 @Injectable()
 export class MediaService {
-	private readonly _outputDir = path.join(process.cwd(), 'uploads')
+	private readonly logger = new Logger(MediaService.name)
 
-	private processingStatus: Map<string, number> = new Map()
+	constructor(
+		private readonly transcoder: TranscoderService,
+		private readonly images: ImageService,
+		private readonly processing: VideoProcessingService,
+		@Inject(STORAGE_PROVIDER) private readonly storage: StorageProvider
+	) {}
 
-	private readonly _allowedFolders = [
-		'avatars',
-		'banners',
-		'thumbnails',
-		'videos'
-	]
+	async save(
+		file: Express.Multer.File | undefined,
+		folder: MediaFolder
+	): Promise<IMediaResponse> {
+		if (!file) throw new BadRequestException('No file provided')
 
-	async saveMedia(
-		files: IFile[],
-		folder = 'videos'
-	): Promise<IMediaResponse[]> {
-		const folderLowerCase = folder.toLowerCase()
-		if (!this._allowedFolders.includes(folderLowerCase)) {
-			throw new BadRequestException(`Invalid folder name: ${folder}`)
-		}
-		const uploadFolder = path.join(this._outputDir, folderLowerCase)
-		await ensureDir(uploadFolder)
-
-		const file = files[0]
-
-		const uniqueFileName = generateFilename(file?.originalname || file?.name)
-		const filePath = path.join(uploadFolder, uniqueFileName)
-
-		if (this.isVideo(file)) {
-			await writeFile(filePath, file.buffer)
-
-			const { width: inputWidth, height: inputHeight } =
-				await this.getVideoResolution(filePath)
-
-			const available = this.getAvailableResolutions(inputWidth, inputHeight)
-			const maxResolution = available[0].name as EnumVideoPlayerQuality
-
-			const playbackFileName = `${path.parse(uniqueFileName).name}.mp4`
-
-			this.processingStatus.set(playbackFileName, 0)
-
-			this.processVideo(filePath, playbackFileName, folderLowerCase)
-				.then(() => {
-					this.processingStatus.set(playbackFileName, 100)
-				})
-				.catch(err => {
-					this.processingStatus.set(playbackFileName, -1)
-					console.error('Video processing failed:', err)
-				})
-
-			return [
-				{
-					url: `/uploads/${folderLowerCase}/${playbackFileName}`,
-					name: playbackFileName,
-					maxResolution
-				}
-			]
-		} else {
-			await writeFile(filePath, file.buffer)
-
-			return [
-				{
-					url: `/uploads/${folderLowerCase}/${uniqueFileName}`,
-					name: uniqueFileName
-				}
-			]
-		}
-	}
-
-	private isVideo(file: IFile): boolean {
-		return file.mimetype.startsWith('video/')
-	}
-
-	private getAvailableResolutions(
-		inputWidth: number,
-		inputHeight: number
-	): IResolution[] {
-		const matched = RESOLUTIONS.filter(
-			resolution =>
-				resolution.width <= inputWidth && resolution.height <= inputHeight
-		)
-
-		return matched.length ? matched : [RESOLUTIONS[RESOLUTIONS.length - 1]]
-	}
-
-	private async processVideo(
-		inputPath: string,
-		fileName: string,
-		folder: string
-	): Promise<void> {
 		try {
-			const { width: inputWidth, height: inputHeight } =
-				await this.getVideoResolution(inputPath)
-
-			const availableResolutions = this.getAvailableResolutions(
-				inputWidth,
-				inputHeight
-			)
-
-			const totalResolutions = availableResolutions.length
-
-			for (let i = 0; i < totalResolutions; i++) {
-				const resolution = availableResolutions[i]
-
-				await this.convertVideo(
-					inputPath,
-					resolution,
-					fileName,
-					folder,
-					totalResolutions,
-					i
-				)
+			const header = await readFileHeader(file.path)
+			if (!matchesSignature(header, file.mimetype)) {
+				throw new BadRequestException('File content does not match its type')
 			}
 
-			this.processingStatus.set(fileName, 100)
+			return folder === 'videos'
+				? await this.saveVideo(file)
+				: await this.saveImage(file, folder)
 		} catch (err) {
-			this.processingStatus.set(fileName, -1)
-			console.error('Ошибка при обработке видео:', err)
+			await remove(file.path)
+			throw err
 		}
 	}
 
-	private getVideoResolution(
-		filePath: string
-	): Promise<{ width: number; height: number }> {
-		return new Promise((resolve, reject) => {
-			ffmpeg.ffprobe(filePath, (err, metadata) => {
-				if (err) {
-					reject(err)
-				} else {
-					const videoStream = metadata.streams.find(
-						stream => stream.codec_type === 'video'
-					)
-					if (videoStream) {
-						resolve({
-							width: videoStream.width,
-							height: videoStream.height
-						})
-					} else {
-						reject(new Error('Видео поток не найден'))
-					}
-				}
+	private async saveImage(file: Express.Multer.File, folder: ImageFolder) {
+		if (file.size > MAX_IMAGE_SIZE) {
+			throw new BadRequestException('Image is too big')
+		}
+
+		const name = `${randomUUID()}.webp`
+		const outputPath = `${file.path}.webp`
+
+		try {
+			await this.images.convertToWebp(
+				file.path,
+				outputPath,
+				MAX_IMAGE_SIDE[folder]
+			)
+			await this.storage.save({
+				key: `${folder}/${name}`,
+				sourcePath: outputPath,
+				contentType: 'image/webp',
+				isPublic: true
 			})
+		} finally {
+			await Promise.allSettled([remove(file.path), remove(outputPath)])
+		}
+
+		return { url: `/uploads/${folder}/${name}`, name }
+	}
+
+	private async saveVideo(file: Express.Multer.File) {
+		const metadata = await this.transcoder.getMetadata(file.path).catch(err => {
+			this.logger.warn(`Unreadable video: ${err}`)
+			throw new BadRequestException('Video file cannot be read')
 		})
+		const resolutions = getAvailableResolutions(metadata.width, metadata.height)
+		const name = `${randomUUID()}.mp4`
+
+		await this.processing.start(name, file.path)
+
+		return {
+			url: `/uploads/videos/${resolutions[0].name}/${name}`,
+			name,
+			maxResolution: resolutions[0].name,
+			duration: metadata.duration
+		}
 	}
-
-	private async convertVideo(
-		inputPath: string,
-		resolution: IResolution,
-		fileName: string,
-		folder: string,
-		totalResolutions: number,
-		currentResolutionIndex: number
-	): Promise<void> {
-		const outputDir = path.join(this._outputDir, folder, resolution.name)
-		await ensureDir(outputDir)
-
-		const outputPath = path.join(outputDir, fileName)
-
-		return new Promise<void>((resolve, reject) => {
-			ffmpeg(inputPath)
-				.videoCodec('libx264')
-				.audioCodec('aac')
-				.outputOptions([
-					'-vf',
-					`scale=-2:${resolution.height}`,
-					'-preset',
-					'veryfast',
-					'-crf',
-					'23',
-					'-movflags',
-					'+faststart',
-					'-f',
-					'mp4'
-				])
-				.output(outputPath)
-				.on('progress', progress => {
-					const percent = progress.percent || 0
-
-					const overallProgress =
-						((currentResolutionIndex + percent / 100) / totalResolutions) * 100
-
-					this.processingStatus.set(fileName, overallProgress)
-				})
-				.on('end', () => {
-					resolve()
-				})
-				.on('error', err => {
-					reject(err)
-				})
-				.run()
-		})
-	}
-
-	getProcessingStatus(fileName: string): number {
-		const status = this.processingStatus.get(fileName)
-		return status === undefined ? 100 : status
-	}
-
 }

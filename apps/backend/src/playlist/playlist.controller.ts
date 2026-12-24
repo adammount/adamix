@@ -1,18 +1,22 @@
+import { Auth, OptionalAuth } from '@/auth/decorators/auth.decorator'
+import { CurrentUser } from '@/user/decorators/user.decorator'
 import {
 	Body,
 	Controller,
+	Delete,
 	Get,
 	Param,
+	Patch,
 	Post,
-	UsePipes,
-	ValidationPipe
+	Put
 } from '@nestjs/common'
-import { PlaylistService } from './playlist.service'
-
-import { Auth } from '@/auth/decorators/auth.decorator'
-import { CurrentUser } from '@/user/decorators/user.decorator'
 import { CreatePlaylistDto } from './dto/create-playlist.dto'
 import { ToggleVideoDto } from './dto/toggle-video.dto'
+import {
+	ReorderPlaylistDto,
+	UpdatePlaylistDto
+} from './dto/update-playlist.dto'
+import { PlaylistService } from './playlist.service'
 
 @Controller('playlists')
 export class PlaylistController {
@@ -25,20 +29,50 @@ export class PlaylistController {
 	}
 
 	@Get(':playlistId')
+	@OptionalAuth()
+	getPlaylistById(
+		@Param('playlistId') playlistId: string,
+		@CurrentUser('id') userId?: string
+	) {
+		return this.playlistService.getPlaylistById(playlistId, userId)
+	}
+
+	@Patch(':playlistId')
 	@Auth()
-	getPlaylistById(@Param('playlistId') playlistId: string) {
-		return this.playlistService.getPlaylistById(playlistId)
+	updatePlaylist(
+		@Param('playlistId') playlistId: string,
+		@Body() dto: UpdatePlaylistDto,
+		@CurrentUser('id') userId: string
+	) {
+		return this.playlistService.updatePlaylist(playlistId, userId, dto)
+	}
+
+	@Put(':playlistId/order')
+	@Auth()
+	reorderVideos(
+		@Param('playlistId') playlistId: string,
+		@Body() dto: ReorderPlaylistDto,
+		@CurrentUser('id') userId: string
+	) {
+		return this.playlistService.reorderVideos(playlistId, userId, dto)
+	}
+
+	@Delete(':playlistId')
+	@Auth()
+	deletePlaylist(
+		@Param('playlistId') playlistId: string,
+		@CurrentUser('id') userId: string
+	) {
+		return this.playlistService.deletePlaylist(playlistId, userId)
 	}
 
 	@Post(':playlistId/toggle-video')
-	@UsePipes(new ValidationPipe({ whitelist: true }))
 	@Auth()
 	toggleVideoInPlaylist(
 		@Param('playlistId') playlistId: string,
-		@Body() toggleVideoDto: ToggleVideoDto,
+		@Body() { videoId }: ToggleVideoDto,
 		@CurrentUser('id') userId: string
 	) {
-		const { videoId } = toggleVideoDto
 		return this.playlistService.toggleVideoInPlaylist(
 			playlistId,
 			videoId,
@@ -46,13 +80,12 @@ export class PlaylistController {
 		)
 	}
 
-	@Auth()
 	@Post()
-	@UsePipes(new ValidationPipe({ whitelist: true }))
+	@Auth()
 	createPlaylist(
-		@Body() createPlaylistDto: CreatePlaylistDto,
+		@Body() dto: CreatePlaylistDto,
 		@CurrentUser('id') userId: string
 	) {
-		return this.playlistService.createPlaylist(userId, createPlaylistDto)
+		return this.playlistService.createPlaylist(userId, dto)
 	}
 }

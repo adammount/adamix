@@ -1,32 +1,26 @@
-import { Controller, Get, Param, Patch } from '@nestjs/common'
-
 import { Auth } from '@/auth/decorators/auth.decorator'
 import { CurrentUser } from '@/user/decorators/user.decorator'
+import { Controller, Get, Param, Patch } from '@nestjs/common'
 import { ChannelService } from './channel.service'
 
 @Controller('channels')
 export class ChannelController {
 	constructor(private readonly channelService: ChannelService) {}
 
-	@Get()
-	async getAll() {
-		return this.channelService.getAll()
-	}
-
 	@Get('dashboard')
 	@Auth()
-	async getDashboard(@CurrentUser('id') userId: string) {
+	getDashboard(@CurrentUser('id') userId: string) {
 		return this.channelService.getDashboard(userId)
 	}
 
 	@Get('by-slug/:slug')
-	async getProfile(@Param('slug') slug: string) {
+	bySlug(@Param('slug') slug: string) {
 		return this.channelService.bySlug(slug)
 	}
 
 	@Patch('toggle-subscribe/:slug')
 	@Auth()
-	async toggleSubscribe(
+	toggleSubscribe(
 		@Param('slug') slug: string,
 		@CurrentUser('id') userId: string
 	) {

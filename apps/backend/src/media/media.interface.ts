@@ -1,11 +1,14 @@
-import { EnumVideoPlayerQuality } from '@/video/dto/video.types'
+import type { EnumVideoPlayerQuality } from '@/video/dto/video.types'
 
 export interface IMediaResponse {
 	url: string
 	name: string
 	maxResolution?: EnumVideoPlayerQuality
+	duration?: number
 }
 
-export interface IFile extends Express.Multer.File {
-	name?: string
+export interface IVideoMetadata {
+	width: number
+	height: number
+	duration: number
 }

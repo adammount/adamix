@@ -1,6 +1,11 @@
-import { Channel } from '@/generated/prisma'
+import type { Channel } from '@/generated/prisma'
 
-export const CHANNELS: Partial<Channel & { name: string }>[] = [
+interface ISeedChannel extends Partial<Omit<Channel, 'slug'>> {
+	slug: string
+	name: string
+}
+
+export const CHANNELS: ISeedChannel[] = [
 	{
 		name: 'Maddix // EXTATIC',
 		slug: 'maddixmusic',

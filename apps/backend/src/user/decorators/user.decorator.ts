@@ -1,24 +1,20 @@
+import type { Channel, UserRole } from '@/generated/prisma'
 import { createParamDecorator, ExecutionContext } from '@nestjs/common'
-import { Channel } from '@/generated/prisma'
-
-type TypeData = keyof IRequestUser
 
 interface IRequestUser {
 	id: string
-	name: string
-	email: string
-	password: string
-	verificationToken: string | null
+	name: string | null
+	role: UserRole
 	createdAt: Date
 	updatedAt: Date
-	channel: Channel
+	channel: Channel | null
 }
 
 export const CurrentUser = createParamDecorator(
-	(data: TypeData, ctx: ExecutionContext) => {
-		const request = ctx.switchToHttp().getRequest()
-		const user = request?.user as IRequestUser
+	(field: keyof IRequestUser | undefined, context: ExecutionContext) => {
+		const user = context.switchToHttp().getRequest().user as
+			IRequestUser | undefined
 
-		return data ? user?.[data] : user
+		return field ? user?.[field] : user
 	}
 )

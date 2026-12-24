@@ -1,223 +1,178 @@
-import { PrismaService } from '@/prisma.service'
-import { buildPagination, getPaginationSkip } from '@/utils/pagination.util'
-import { generateUniqueSlug, slugifyEmail } from '@/utils/slug.util'
-import { nanoid } from 'nanoid'
-
+import { ChannelService } from '@/channel/channel.service'
+import type { Prisma, Video } from '@/generated/prisma'
+import { MediaCleanupService } from '@/media/media-cleanup.service'
+import { NotificationService } from '@/notification/notification.service'
+import { PrismaService } from '@/prisma/prisma.service'
+import { getPageMeta, getPageRange } from '@/utils/pagination.util'
 import {
-	BadRequestException,
 	ForbiddenException,
 	Injectable,
 	NotFoundException
 } from '@nestjs/common'
-import { Prisma } from '@/generated/prisma'
+import { nanoid } from 'nanoid'
+import { PaginationQueryDto } from '@/dto/pagination.dto'
 import { CreateVideoDto, UpdateVideoDto } from '../dto/video.dto'
+import { NEWEST_FIRST } from '../video.include'
+
+const STUDIO_VIDEO_INCLUDE = {
+	tags: true,
+	categories: true,
+	_count: { select: { likes: true, comments: true } }
+} satisfies Prisma.VideoInclude
 
 @Injectable()
 export class StudioVideoService {
-	constructor(private readonly prisma: PrismaService) {}
+	constructor(
+		private readonly prisma: PrismaService,
+		private readonly channelService: ChannelService,
+		private readonly mediaCleanup: MediaCleanupService,
+		private readonly notifications: NotificationService
+	) {}
 
-	async getAll(channelId: string, searchTerm?: string, page = 1, limit = 6) {
-		const skip = getPaginationSkip(page, limit)
-		const whereCondition = this.buildWhereCondition(channelId, searchTerm)
+	async getAll(
+		channelId: string | undefined,
+		{ searchTerm, ...pagination }: PaginationQueryDto
+	) {
+		if (!channelId) return { videos: [], ...getPageMeta(pagination, 0) }
 
-		const videos = await this.getVideos(whereCondition, skip, limit)
+		const contains = { contains: searchTerm, mode: 'insensitive' } as const
+		const where: Prisma.VideoWhereInput = {
+			channelId,
+			...(searchTerm && {
+				OR: [{ title: contains }, { description: contains }]
+			})
+		}
 
-		const totalCount = await this.prisma.video.count({
-			where: whereCondition
+		const [videos, totalCount] = await Promise.all([
+			this.prisma.video.findMany({
+				where,
+				orderBy: NEWEST_FIRST,
+				include: STUDIO_VIDEO_INCLUDE,
+				...getPageRange(pagination)
+			}),
+			this.prisma.video.count({ where })
+		])
+
+		return { videos, ...getPageMeta(pagination, totalCount) }
+	}
+
+	async byId(channelId: string | undefined, id: string) {
+		await this.ensureOwnership(channelId, id)
+
+		return this.prisma.video.findUnique({
+			where: { id },
+			include: STUDIO_VIDEO_INCLUDE
+		})
+	}
+
+	async create(
+		userId: string,
+		{ tags = [], categories = [], isPublic = true, ...data }: CreateVideoDto
+	) {
+		const video = await this.prisma.video.create({
+			data: {
+				...data,
+				isPublic,
+				publicId: nanoid(10),
+				channelId: await this.ensureChannel(userId),
+				tags: { connectOrCreate: this.toTagRelations(tags) },
+				categories: { connect: await this.findCategories(categories) }
+			},
+			select: { id: true }
 		})
 
-		return buildPagination(videos, page, limit, totalCount)
-	}
+		this.notifications.notifyAboutVideo(video.id)
 
-	async byId(channelId: string, id: string) {
-		const video = await this.getVideoById(id)
-		if (!video) throw new NotFoundException('Video not found')
-		this.ensureOwnership(video.channelId, channelId)
-		return video
-	}
-
-	async create(channelId: string, dto: CreateVideoDto, userId?: string) {
-		const targetChannelId = channelId || (await this.ensureChannel(userId))
-
-		const video = await this.createVideo(targetChannelId, dto)
 		return video.id
 	}
 
-	private async ensureChannel(userId?: string) {
-		if (!userId) {
-			throw new BadRequestException('You need a channel to publish videos')
-		}
+	async update(
+		channelId: string | undefined,
+		id: string,
+		{ tags, categories, ...data }: UpdateVideoDto
+	) {
+		const previous = await this.ensureOwnership(channelId, id)
 
-		const existing = await this.prisma.channel.findUnique({
-			where: { userId },
+		const video = await this.prisma.video.update({
+			where: { id },
+			data: {
+				...data,
+				...(tags && {
+					tags: { set: [], connectOrCreate: this.toTagRelations(tags) }
+				}),
+				...(categories && {
+					categories: { set: await this.findCategories(categories) }
+				})
+			}
+		})
+		await this.removeMedia(previous)
+		if (!previous.isPublic) this.notifications.notifyAboutVideo(id)
+
+		return video
+	}
+
+	async delete(channelId: string | undefined, id: string) {
+		const previous = await this.ensureOwnership(channelId, id)
+		const video = await this.prisma.video.delete({ where: { id } })
+		await this.removeMedia(previous)
+
+		return video
+	}
+
+	private removeMedia({
+		thumbnailUrl,
+		videoFileName
+	}: Pick<Video, 'thumbnailUrl' | 'videoFileName'>) {
+		return this.mediaCleanup.removeUnused({
+			imageUrls: [thumbnailUrl],
+			videoFileNames: [videoFileName]
+		})
+	}
+
+	private findCategories(slugs: string[]) {
+		return this.prisma.category.findMany({
+			where: { slug: { in: slugs } },
 			select: { id: true }
 		})
-		if (existing) return existing.id
+	}
 
-		const user = await this.prisma.user.findUnique({
+	private toTagRelations(tags: string[]) {
+		return tags.map(name => ({ where: { name }, create: { name } }))
+	}
+
+	private async ensureChannel(userId: string) {
+		const user = await this.prisma.user.findUniqueOrThrow({
 			where: { id: userId },
-			select: { email: true }
+			select: { email: true, channel: { select: { id: true } } }
 		})
-		if (!user) throw new NotFoundException('User not found')
-
-		const slug = await generateUniqueSlug(
-			slugifyEmail(user.email),
-			async candidate =>
-				Boolean(
-					await this.prisma.channel.findUnique({
-						where: { slug: candidate },
-						select: { id: true }
-					})
-				)
-		)
+		if (user.channel) return user.channel.id
 
 		const channel = await this.prisma.channel.create({
-			data: { userId, slug },
+			data: {
+				userId,
+				slug: await this.channelService.generateSlug(user.email)
+			},
 			select: { id: true }
 		})
 
 		return channel.id
 	}
 
-	async update(channelId: string, id: string, dto: UpdateVideoDto) {
-		await this.ensureVideoOwnedByChannel(id, channelId)
-		const video = await this.updateVideo(id, dto)
-		if (!video) throw new NotFoundException('Video not found')
-		return video
-	}
-
-	async delete(channelId: string, id: string) {
-		await this.ensureVideoOwnedByChannel(id, channelId)
-		const video = await this.deleteVideo(id)
-		if (!video) throw new NotFoundException('Video not found')
-		return video
-	}
-
-	private async ensureVideoOwnedByChannel(id: string, channelId: string) {
+	private async ensureOwnership(channelId: string | undefined, id: string) {
 		const video = await this.prisma.video.findUnique({
 			where: { id },
-			select: { channelId: true }
+			select: {
+				channelId: true,
+				isPublic: true,
+				thumbnailUrl: true,
+				videoFileName: true
+			}
 		})
 		if (!video) throw new NotFoundException('Video not found')
-		this.ensureOwnership(video.channelId, channelId)
-	}
-
-	private ensureOwnership(videoChannelId: string, channelId: string) {
-		if (videoChannelId !== channelId) {
+		if (video.channelId !== channelId) {
 			throw new ForbiddenException('You do not own this video')
 		}
-	}
 
-	private buildWhereCondition(
-		channelId: string,
-		searchTerm?: string
-	): Prisma.VideoWhereInput {
-		return {
-			channelId,
-			...(searchTerm && {
-				OR: [
-					{
-						title: {
-							contains: searchTerm,
-							mode: 'insensitive'
-						}
-					},
-					{
-						description: {
-							contains: searchTerm,
-							mode: 'insensitive'
-						}
-					}
-				]
-			})
-		}
-	}
-
-	private async getVideos(
-		whereCondition: Prisma.VideoWhereInput,
-		skip: number,
-		take: number
-	) {
-		return this.prisma.video.findMany({
-			where: whereCondition,
-			orderBy: {
-				createdAt: 'desc'
-			},
-			include: {
-				channel: {
-					include: {
-						user: true
-					}
-				},
-				tags: true,
-				comments: true,
-				likes: true
-			},
-			skip,
-			take
-		})
-	}
-
-	async getVideoById(id: string) {
-		return this.prisma.video.findUnique({
-			where: { id },
-			include: {
-				channel: true,
-				tags: true,
-				comments: true,
-				likes: true
-			}
-		})
-	}
-
-	private async createVideo(channelId: string, dto: CreateVideoDto) {
-		const { tags, ...videoData } = dto
-
-		return this.prisma.video.create({
-			data: {
-				...videoData,
-				publicId: nanoid(10),
-				channel: {
-					connect: { id: channelId }
-				},
-				isPublic: true,
-				tags: tags?.length
-					? {
-							connectOrCreate: tags.map(tag => ({
-								where: { name: tag },
-								create: { name: tag }
-							}))
-						}
-					: undefined
-			}
-		})
-	}
-
-	private async updateVideo(id: string, dto: UpdateVideoDto) {
-		const { tags, ...videoData } = dto
-
-		return this.prisma.video.update({
-			where: { id },
-			data: {
-				...videoData,
-				tags: tags?.length
-					? {
-							set: [],
-							connectOrCreate: tags.map(tag => ({
-								where: { name: tag },
-								create: { name: tag }
-							}))
-						}
-					: {
-							set: []
-						}
-			}
-		})
-	}
-
-	deleteVideo(id: string) {
-		return this.prisma.video.delete({
-			where: { id }
-		})
+		return video
 	}
 }

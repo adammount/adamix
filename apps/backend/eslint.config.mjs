@@ -13,8 +13,7 @@ export default tseslint.config(
 	{
 		languageOptions: {
 			globals: {
-				...globals.node,
-				...globals.jest
+				...globals.node
 			},
 			parserOptions: {
 				projectService: true,

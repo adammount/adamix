@@ -1,47 +1,52 @@
-FROM oven/bun:1.2.8-debian AS deps
+# syntax=docker/dockerfile:1
+FROM oven/bun:1.5.0-alpine AS manifests
 
 WORKDIR /repo
+ENV BUN_INSTALL_CACHE_DIR=/bun-cache
+RUN apk add --no-cache openssl
 
 COPY package.json bun.lock ./
 COPY apps/backend/package.json apps/backend/package.json
 COPY apps/frontend/package.json apps/frontend/package.json
-RUN bun install --frozen-lockfile
+COPY apps/e2e/package.json apps/e2e/package.json
 
-FROM oven/bun:1.2.8-debian AS builder
+FROM manifests AS deps
 
-RUN apt-get update && apt-get install -y --no-install-recommends openssl \
-	&& rm -rf /var/lib/apt/lists/*
+RUN --mount=type=cache,id=adamix-bun,target=/bun-cache \
+	bun install --frozen-lockfile --filter @adamix/backend
+
+FROM manifests AS prod-deps
+
+RUN --mount=type=cache,id=adamix-bun,target=/bun-cache \
+	bun install --production --filter @adamix/backend \
+	&& mkdir -p apps/backend/node_modules
+
+FROM node:24-alpine AS builder
 
 WORKDIR /repo
-COPY --from=deps /repo/node_modules ./node_modules
-COPY package.json bun.lock ./
+COPY --from=deps /repo ./
 COPY apps/backend ./apps/backend
 
 WORKDIR /repo/apps/backend
-RUN bun run build
+RUN npm run build
 
-FROM node:22-slim AS runner
+FROM node:24-alpine AS runner
 
-RUN apt-get update && apt-get install -y --no-install-recommends openssl ffmpeg \
-	&& rm -rf /var/lib/apt/lists/*
+RUN apk add --no-cache openssl ffmpeg
 
 ENV NODE_ENV=production
 WORKDIR /repo/apps/backend
 
-COPY --from=builder --chown=node:node /repo/node_modules /repo/node_modules
-COPY --from=builder --chown=node:node /repo/apps/backend/dist ./dist
-COPY --from=builder --chown=node:node /repo/apps/backend/prisma ./prisma
-COPY --from=builder --chown=node:node /repo/apps/backend/prisma.config.ts ./prisma.config.ts
-COPY --from=builder --chown=node:node /repo/apps/backend/package.json ./package.json
-COPY --from=builder --chown=node:node /repo/apps/backend/tsconfig.json ./tsconfig.json
-COPY --from=builder --chown=node:node /repo/apps/backend/seeder ./seeder
-COPY --from=builder --chown=node:node /repo/apps/backend/src ./src
-COPY --from=builder --chown=node:node /repo/apps/backend/uploads ./uploads-seed
+RUN chown -R node:node /repo
 
-RUN mkdir -p uploads/videos uploads/avatars uploads/banners uploads/thumbnails \
-	&& chown -R node:node /repo/apps/backend
+COPY --from=prod-deps /repo/node_modules /repo/node_modules
+COPY --from=prod-deps /repo/apps/backend/node_modules ./node_modules
+COPY apps/backend/package.json apps/backend/prisma.config.ts ./
+COPY apps/backend/prisma ./prisma
+COPY --from=builder /repo/apps/backend/dist ./dist
+
 USER node
 
 EXPOSE 4200
 
-CMD ["sh", "-c", "cp -rn uploads-seed/. uploads/ 2>/dev/null; npx prisma db push && (npm run seed:prod || echo 'Seed failed, continuing') && node dist/src/main"]
+CMD ["sh", "-c", "/repo/node_modules/.bin/prisma db push && (node dist/seeder/seeder || echo 'Seed failed, continuing') && exec node dist/src/main"]

@@ -1,59 +1,80 @@
+import { AuthCookieService } from '@/auth/auth-cookie.service'
+import { Auth } from '@/auth/decorators/auth.decorator'
+import { SessionService } from '@/auth/session.service'
+import { PaginationQueryDto } from '@/dto/pagination.dto'
 import {
 	Body,
 	Controller,
+	Delete,
 	Get,
 	HttpCode,
 	Put,
 	Query,
-	UsePipes,
-	ValidationPipe
+	Res
 } from '@nestjs/common'
-import { Auth } from 'src/auth/decorators/auth.decorator'
-
-import { PaginationQueryDto } from '@/dto/pagination.dto'
-import { User } from '@/generated/prisma'
+import type { Response } from 'express'
 import { CurrentUser } from './decorators/user.decorator'
+import { DeleteAccountDto } from './dto/delete-account.dto'
 import { UpdateUserDto } from './dto/update-user.dto'
 import { UserService } from './user.service'
 
+@Auth()
 @Controller('users')
 export class UserController {
-	constructor(private readonly userService: UserService) {}
+	constructor(
+		private readonly userService: UserService,
+		private readonly sessionService: SessionService,
+		private readonly authCookieService: AuthCookieService
+	) {}
 
 	@Get('profile')
-	@Auth()
-	async getProfile(@CurrentUser('id') id: string) {
+	getProfile(@CurrentUser('id') id: string) {
 		return this.userService.getProfile(id)
 	}
 
 	@Get('liked-videos')
-	@Auth()
-	async getLikedVideos(
+	getLikedVideos(
 		@CurrentUser('id') id: string,
-		@Query() paginationQuery: PaginationQueryDto
+		@Query() pagination: PaginationQueryDto
 	) {
-		const { page, limit } = paginationQuery
-		return this.userService.getLikedVideos(id, page, limit)
+		return this.userService.getLikedVideos(id, pagination)
 	}
 
-	@UsePipes(new ValidationPipe())
+	@Get('subscribed-videos')
+	getSubscribedVideos(
+		@CurrentUser('id') id: string,
+		@Query() pagination: PaginationQueryDto
+	) {
+		return this.userService.getSubscribedVideos(id, pagination)
+	}
+
 	@Put('profile')
 	@HttpCode(200)
-	@Auth()
 	async updateProfile(
 		@CurrentUser('id') id: string,
-		@Body() dto: UpdateUserDto
+		@Body() dto: UpdateUserDto,
+		@Res({ passthrough: true }) res: Response
 	) {
-		return this.userService.updateProfile(id, dto)
+		const profile = await this.userService.updateProfile(id, dto)
+
+		if (dto.password) {
+			this.authCookieService.setTokens(
+				res,
+				await this.sessionService.create(id)
+			)
+		}
+
+		return profile
 	}
 
-	@Put('profile/likes')
-	@HttpCode(200)
-	@Auth()
-	async toggleLike(
-		@Body('videoId') videoId: string,
-		@CurrentUser() user: User
+	@Delete('profile')
+	async deleteAccount(
+		@CurrentUser('id') id: string,
+		@Body() { password }: DeleteAccountDto,
+		@Res({ passthrough: true }) res: Response
 	) {
-		return this.userService.toggleLike(videoId, user.id)
+		await this.userService.deleteAccount(id, password)
+		this.authCookieService.clearTokens(res)
+		return true
 	}
 }

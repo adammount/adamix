@@ -1,148 +1,92 @@
-import { EmailService } from '@/email/email.service'
-import { PrismaService } from '@/prisma.service'
-import { UserService } from '@/user/user.service'
-import { generateUniqueSlug, slugifyEmail } from '@/utils/slug.util'
+import { ChannelService } from '@/channel/channel.service'
+import type { Locale } from '@/i18n/locale'
+import { PrismaService } from '@/prisma/prisma.service'
+import { SettingsService } from '@/settings/settings.service'
 import {
 	BadRequestException,
+	ForbiddenException,
 	Injectable,
-	NotFoundException,
 	UnauthorizedException
 } from '@nestjs/common'
-import { JwtService } from '@nestjs/jwt'
-import { User } from '@/generated/prisma'
 import { hash, verify } from 'argon2'
-import { omit } from 'lodash'
 import { AuthDto } from './dto/auth.dto'
+import { EmailVerificationService } from './email-verification.service'
+import { SessionService } from './session.service'
+
+const SESSION_USER_SELECT = { id: true, name: true, email: true } as const
+
+interface ISessionUser {
+	id: string
+	name: string | null
+	email: string
+}
 
 @Injectable()
 export class AuthService {
 	constructor(
-		private jwt: JwtService,
-		private userService: UserService,
-		private emailService: EmailService,
-		private prisma: PrismaService
+		private readonly sessionService: SessionService,
+		private readonly channelService: ChannelService,
+		private readonly emailVerification: EmailVerificationService,
+		private readonly settings: SettingsService,
+		private readonly prisma: PrismaService
 	) {}
 
-	private readonly TOKEN_EXPIRATION_ACCESS = '1h'
-	private readonly TOKEN_EXPIRATION_REFRESH = '7d'
+	async login({ email, password }: AuthDto, language: Locale) {
+		const user = await this.prisma.user.findUnique({
+			where: { email },
+			select: { ...SESSION_USER_SELECT, password: true, isBlocked: true }
+		})
 
-	async login(dto: AuthDto) {
-		const user = await this.validateUser(dto)
-		return this.buildResponseObject(user)
+		if (!user || !(await verify(user.password, password))) {
+			throw new UnauthorizedException('Email or password invalid')
+		}
+		if (user.isBlocked) throw new ForbiddenException('Account is blocked')
+
+		await this.settings.update(user.id, { language })
+
+		return this.createSession(user)
 	}
 
-	async register(dto: AuthDto) {
-		const userExists = await this.prisma.user.findUnique({
-			where: { email: dto.email }
+	async register({ email, password }: AuthDto, language: Locale) {
+		const existingUser = await this.prisma.user.findUnique({
+			where: { email },
+			select: { id: true }
 		})
-		if (userExists) {
+		if (existingUser) {
 			throw new BadRequestException('User already exists')
 		}
+
 		const user = await this.prisma.user.create({
 			data: {
-				...dto,
-				password: await hash(dto.password),
+				email,
+				password: await hash(password),
+				settings: { create: { language } },
 				channel: {
-					create: {
-						slug: await this.generateChannelSlug(dto.email)
-					}
+					create: { slug: await this.channelService.generateSlug(email) }
 				}
-			}
+			},
+			select: SESSION_USER_SELECT
 		})
 
-		const apiUrl = process.env.API_URL || 'http://localhost:4200'
-		this.emailService
-			.sendVerification(
-				user.email,
-				`${apiUrl}/verify-email?token=${user.verificationToken}`
-			)
-			.catch(err => {
-				console.error('Не удалось отправить письмо подтверждения:', err)
-			})
+		this.emailVerification.sendInBackground(user.id)
 
-		return this.buildResponseObject(user)
+		return this.createSession(user)
 	}
 
-	private async generateChannelSlug(email: string) {
-		return generateUniqueSlug(slugifyEmail(email), async candidate =>
-			Boolean(
-				await this.prisma.channel.findUnique({
-					where: { slug: candidate },
-					select: { id: true }
-				})
-			)
-		)
-	}
-
-	async getNewTokens(refreshToken: string) {
-		let result: { id: string; type?: string }
-		try {
-			result = await this.jwt.verifyAsync(refreshToken)
-		} catch {
-			throw new UnauthorizedException('Invalid refresh token')
-		}
-		if (result.type !== 'refresh') {
-			throw new UnauthorizedException('Invalid refresh token')
-		}
-		const user = await this.userService.byId(result.id)
-		return this.buildResponseObject(user)
-	}
-
-	async verifyEmail(token: string) {
-		const user = await this.prisma.user.findFirst({
-			where: {
-				verificationToken: token
-			}
+	async getNewTokens(refreshToken?: string) {
+		const { userId, tokens } = await this.sessionService.refresh(refreshToken)
+		const user = await this.prisma.user.findUniqueOrThrow({
+			where: { id: userId },
+			select: SESSION_USER_SELECT
 		})
 
-		if (!user) throw new NotFoundException('Token not exists!')
-
-		await this.prisma.user.update({
-			where: { id: user.id },
-			data: {
-				verificationToken: null
-			}
-		})
-
-		return 'Email verified!'
+		return { user, tokens }
 	}
 
-	async buildResponseObject(user: Omit<User, 'password'>) {
-		const tokens = await this.issueTokens(user.id)
-		return { user, ...tokens }
-	}
-
-	private async issueTokens(userId: string) {
-		const accessToken = this.jwt.sign(
-			{ id: userId, type: 'access' },
-			{
-				expiresIn: this.TOKEN_EXPIRATION_ACCESS
-			}
-		)
-		const refreshToken = this.jwt.sign(
-			{ id: userId, type: 'refresh' },
-			{
-				expiresIn: this.TOKEN_EXPIRATION_REFRESH
-			}
-		)
-		return { accessToken, refreshToken }
-	}
-
-	private async validateUser(dto: AuthDto) {
-		const user = await this.prisma.user.findUnique({
-			where: { email: dto.email }
-		})
-		if (!user) {
-			throw new UnauthorizedException('Email or password invalid')
+	private async createSession({ id, name, email }: ISessionUser) {
+		return {
+			user: { id, name, email },
+			tokens: await this.sessionService.create(id)
 		}
-		const isValid = await verify(user.password, dto.password)
-		if (!isValid) {
-			throw new UnauthorizedException('Email or password invalid')
-		}
-		return user
-	}
-
-	private omitPassword(user: User) {
-		return omit(user, ['password'])
 	}
 }

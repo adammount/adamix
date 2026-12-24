@@ -2,7 +2,7 @@
   "name": "adamix",
   "version": "1.0.0",
   "private": true,
-  "packageManager": "bun@1.2.8",
+  "packageManager": "bun@1.5.0",
   "workspaces": [
     "apps/*"
   ],
@@ -10,17 +10,22 @@
     "dev": "turbo run dev",
     "build": "turbo run build",
     "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "format:check": "prettier --check \"apps/**/*.{ts,tsx,js,jsx,json,scss,css,md}\"",
     "start": "turbo run start",
     "format": "prettier --write \"apps/**/*.{ts,tsx,js,jsx,json,scss,css,md}\"",
+    "test:e2e": "bun run --cwd apps/e2e e2e",
     "db:dev": "docker compose -f docker-compose.dev.yml up -d",
     "db:dev:down": "docker compose -f docker-compose.dev.yml down"
   },
   "devDependencies": {
-    "prettier": "3.8.4",
-    "turbo": "2.10.0"
+    "prettier": "3.10.3",
+    "turbo": "2.11.17"
   },
   "trustedDependencies": [
     "@parcel/watcher",
+    "@prisma/engines",
     "unrs-resolver"
   ]
 }

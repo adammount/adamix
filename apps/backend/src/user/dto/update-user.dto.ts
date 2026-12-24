@@ -1,12 +1,25 @@
 import { Type } from 'class-transformer'
-import { IsEmail, IsOptional, IsString, ValidateNested } from 'class-validator'
+import {
+	IsEmail,
+	IsOptional,
+	IsString,
+	Matches,
+	MaxLength,
+	MinLength,
+	ValidateNested
+} from 'class-validator'
 
-export class CreateChannelDto {
+export class UpdateChannelDto {
 	@IsString()
+	@MaxLength(60)
+	@Matches(/^[^\s/?#%]+$/, {
+		message: 'Slug cannot contain spaces or any of / ? # %'
+	})
 	slug: string
 
 	@IsOptional()
 	@IsString()
+	@MaxLength(5000)
 	description?: string
 
 	@IsOptional()
@@ -18,22 +31,27 @@ export class CreateChannelDto {
 	bannerUrl?: string
 }
 
-export class CreateUserDto {
+export class UpdateUserDto {
 	@IsOptional()
 	@IsString()
+	@MaxLength(100)
 	name?: string
 
+	@IsOptional()
 	@IsEmail()
-	email: string
+	email?: string
 
 	@IsOptional()
 	@IsString()
+	@MinLength(6, { message: 'Password cannot be less than 6 characters!' })
 	password?: string
 
 	@IsOptional()
-	@ValidateNested()
-	@Type(() => CreateChannelDto)
-	channel?: CreateChannelDto
-}
+	@IsString()
+	currentPassword?: string
 
-export type UpdateUserDto = Partial<CreateUserDto>
+	@IsOptional()
+	@ValidateNested()
+	@Type(() => UpdateChannelDto)
+	channel?: UpdateChannelDto
+}

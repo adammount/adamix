@@ -1,0 +1,31 @@
+$ease: cubic-bezier(0.4, 0, 0.2, 1);
+
+.sidebar > aside {
+	transition: width 0.45s $ease;
+	flex-shrink: 0;
+
+	:global(.menuLabel) {
+		transition: opacity 0.25s $ease;
+		opacity: 1;
+		white-space: nowrap;
+	}
+}
+
+.expanded > aside {
+	width: var(--sidebar-width);
+}
+
+.collapsed > aside {
+	width: 72rem;
+
+	:global(.menuLabel) {
+		position: absolute;
+		left: 40rem;
+		opacity: 0;
+		pointer-events: none;
+	}
+
+	:global(.menuLink) {
+		position: relative;
+	}
+}

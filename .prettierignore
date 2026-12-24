@@ -1,0 +1,5 @@
+dist
+.next
+bun.lock
+apps/backend/src/generated
+next-env.d.ts

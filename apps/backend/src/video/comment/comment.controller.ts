@@ -1,4 +1,6 @@
-import { Auth } from '@/auth/decorators/auth.decorator'
+import { Auth, OptionalAuth } from '@/auth/decorators/auth.decorator'
+import { PaginationQueryDto } from '@/dto/pagination.dto'
+import { CurrentUser } from '@/user/decorators/user.decorator'
 import {
 	Body,
 	Controller,
@@ -7,8 +9,10 @@ import {
 	Param,
 	Post,
 	Put,
-	Request
+	Query,
+	UseGuards
 } from '@nestjs/common'
+import { ThrottlerGuard } from '@nestjs/throttler'
 import { CommentService } from './comment.service'
 import { CreateCommentDto, UpdateCommentDto } from './dto/comment.dto'
 
@@ -16,33 +20,42 @@ import { CreateCommentDto, UpdateCommentDto } from './dto/comment.dto'
 export class CommentController {
 	constructor(private readonly commentService: CommentService) {}
 
-	@Auth()
 	@Post()
-	async createComment(@Body() dto: CreateCommentDto, @Request() req) {
-		const userId = req.user.id
-		return await this.commentService.createComment(userId, dto)
+	@UseGuards(ThrottlerGuard)
+	@Auth()
+	create(@Body() dto: CreateCommentDto, @CurrentUser('id') userId: string) {
+		return this.commentService.create(userId, dto)
 	}
 
-	@Auth()
 	@Put(':id')
-	async updateComment(
-		@Param('id') commentId: string,
+	@Auth()
+	update(
+		@Param('id') id: string,
 		@Body() dto: UpdateCommentDto,
-		@Request() req
+		@CurrentUser('id') userId: string
 	) {
-		const userId = req.user.id
-		return await this.commentService.updateComment(commentId, userId, dto)
+		return this.commentService.update(id, userId, dto)
 	}
 
-	@Auth()
 	@Delete(':id')
-	async deleteComment(@Param('id') commentId: string, @Request() req) {
-		const userId = req.user.id
-		return await this.commentService.deleteComment(commentId, userId)
+	@Auth()
+	delete(@Param('id') id: string, @CurrentUser('id') userId: string) {
+		return this.commentService.delete(id, userId)
+	}
+
+	@Put(':id/like')
+	@Auth()
+	toggleLike(@Param('id') id: string, @CurrentUser('id') userId: string) {
+		return this.commentService.toggleLike(id, userId)
 	}
 
 	@Get('by-video/:publicId')
-	async getCommentsByPublicId(@Param('publicId') publicId: string) {
-		return await this.commentService.getCommentsByPublicId(publicId)
+	@OptionalAuth()
+	byVideo(
+		@Param('publicId') publicId: string,
+		@Query() pagination: PaginationQueryDto,
+		@CurrentUser('id') userId?: string
+	) {
+		return this.commentService.byVideo(publicId, pagination, userId)
 	}
 }

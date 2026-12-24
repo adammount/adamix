@@ -4,18 +4,22 @@ import {
 	ForbiddenException,
 	Injectable
 } from '@nestjs/common'
+import { ConfigService } from '@nestjs/config'
 import type { Request } from 'express'
 
 @Injectable()
 export class OriginGuard implements CanActivate {
+	constructor(private readonly configService: ConfigService) {}
+
 	canActivate(context: ExecutionContext): boolean {
-		const request = context.switchToHttp().getRequest<Request>()
-		const allowedOrigin = process.env.CLIENT_URL || 'http://localhost:3000'
-
-		const origin = request.headers.origin
-		const referer = request.headers.referer
-
-		const source = origin ?? (referer ? new URL(referer).origin : undefined)
+		const { origin, referer } = context
+			.switchToHttp()
+			.getRequest<Request>().headers
+		const allowedOrigin =
+			this.configService.get('CLIENT_URL') || 'http://localhost:3000'
+		const source =
+			origin ??
+			(referer && URL.canParse(referer) ? new URL(referer).origin : undefined)
 
 		if (source !== allowedOrigin) {
 			throw new ForbiddenException('Invalid request origin')

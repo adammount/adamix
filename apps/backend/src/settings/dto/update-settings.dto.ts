@@ -1,20 +1,19 @@
-import {
-	IsBoolean,
-	IsInt,
-	IsOptional,
-	IsString,
-	Max,
-	Min
-} from 'class-validator'
+import { type Locale, LOCALES } from '@/i18n/locale'
+import { EnumVideoPlayerQuality } from '@/video/dto/video.types'
+import { IsBoolean, IsEnum, IsIn, IsOptional } from 'class-validator'
 
 export class UpdateSettingsDto {
 	@IsOptional()
 	@IsBoolean()
-	emailNotifications?: boolean
+	watchHistory?: boolean
 
 	@IsOptional()
 	@IsBoolean()
-	pushNotifications?: boolean
+	profileVisibility?: boolean
+
+	@IsOptional()
+	@IsBoolean()
+	emailNotifications?: boolean
 
 	@IsOptional()
 	@IsBoolean()
@@ -25,42 +24,18 @@ export class UpdateSettingsDto {
 	commentMentions?: boolean
 
 	@IsOptional()
-	@IsInt()
-	@Min(0)
-	@Max(100)
-	frequency?: number
-
-	@IsOptional()
 	@IsBoolean()
-	profileVisibility?: boolean
+	dataSaver?: boolean
 
 	@IsOptional()
-	@IsBoolean()
-	watchHistory?: boolean
-
-	@IsOptional()
-	@IsBoolean()
-	activityStatus?: boolean
-
-	@IsOptional()
-	@IsString()
-	defaultQuality?: string
+	@IsEnum(EnumVideoPlayerQuality)
+	defaultQuality?: EnumVideoPlayerQuality
 
 	@IsOptional()
 	@IsBoolean()
 	autoplay?: boolean
 
 	@IsOptional()
-	@IsString()
-	language?: string
-
-	@IsOptional()
-	@IsBoolean()
-	dataSaver?: boolean
-
-	@IsOptional()
-	@IsInt()
-	@Min(0)
-	@Max(100)
-	bufferSize?: number
+	@IsIn(LOCALES)
+	language?: Locale
 }

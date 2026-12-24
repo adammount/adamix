@@ -7,8 +7,12 @@ model WatchHistory {
   video   Video  @relation(fields: [videoId], references: [id], onDelete: Cascade)
   videoId String @map("video_id")
 
+  position Int @default(0)
+
   watchedAt DateTime @default(now()) @map("watched_at")
 
   @@unique([userId, videoId], name: "userId_videoId")
+  @@index([userId, watchedAt])
+  @@index([videoId, watchedAt])
   @@map("watch_history")
 }

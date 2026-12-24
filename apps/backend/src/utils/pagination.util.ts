@@ -1,30 +1,34 @@
-export interface IPaginated<T> {
+export interface IPageParams {
 	page: number
 	limit: number
-	totalCount: number
-	totalPages: number
-	videos: T[]
 }
 
-export function getPaginationSkip(page: number, limit: number) {
-	return (page - 1) * limit
+export function getPageRange({ page, limit }: IPageParams) {
+	return { skip: (page - 1) * limit, take: limit }
 }
 
-export function getTotalPages(totalCount: number, limit: number) {
-	return limit > 0 ? Math.ceil(totalCount / limit) : 0
-}
-
-export function buildPagination<T>(
-	videos: T[],
-	page: number,
-	limit: number,
-	totalCount: number
-): IPaginated<T> {
+export function getPageMeta({ page, limit }: IPageParams, totalCount: number) {
 	return {
-		videos,
 		page,
 		limit,
 		totalCount,
-		totalPages: getTotalPages(totalCount, limit)
+		totalPages: Math.ceil(totalCount / limit)
+	}
+}
+
+export function splitPageRange(
+	{ page, limit }: IPageParams,
+	primaryCount: number
+) {
+	const start = (page - 1) * limit
+	const end = start + limit
+	const primaryTake = Math.max(0, Math.min(end, primaryCount) - start)
+
+	return {
+		primary: { skip: Math.min(start, primaryCount), take: primaryTake },
+		rest: {
+			skip: Math.max(0, start - primaryCount),
+			take: limit - primaryTake
+		}
 	}
 }

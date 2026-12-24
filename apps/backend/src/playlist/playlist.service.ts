@@ -1,79 +1,89 @@
+import { PUBLIC_VIDEO } from '@/video/video-visibility'
+import { VISIBLE_OWNER } from '@/channel/channel-visibility'
+import type { Prisma } from '@/generated/prisma'
+import { PrismaService } from '@/prisma/prisma.service'
+import { NEWEST_FIRST, VIDEO_CARD_INCLUDE } from '@/video/video.include'
 import { Injectable, NotFoundException } from '@nestjs/common'
-import { PrismaService } from 'src/prisma.service'
 import { CreatePlaylistDto } from './dto/create-playlist.dto'
+import {
+	ReorderPlaylistDto,
+	UpdatePlaylistDto
+} from './dto/update-playlist.dto'
+import { sortByOrder } from './video-order.util'
+import { PLAYLIST_PREVIEW_INCLUDE } from './playlist.include'
 
 @Injectable()
 export class PlaylistService {
 	constructor(private readonly prisma: PrismaService) {}
 
-	async getPlaylistById(playlistId: string) {
-		const playlist = await this.prisma.playlist.findUnique({
-			where: { id: playlistId },
+	async getPlaylistById(playlistId: string, viewerId?: string) {
+		const playlist = await this.prisma.playlist.findFirst({
+			where: {
+				id: playlistId,
+				OR: [
+					{ isPublic: true, user: VISIBLE_OWNER },
+					...(viewerId ? [{ userId: viewerId }] : [])
+				]
+			},
 			include: {
-				user: {
-					include: {
-						channel: true
-					}
-				},
+				user: { include: { channel: true } },
 				videos: {
-					orderBy: {
-						createdAt: 'desc'
-					},
-					include: {
-						channel: {
-							include: {
-								user: true,
-								_count: { select: { subscribers: true } }
-							}
-						}
-					}
+					where: PUBLIC_VIDEO,
+					orderBy: NEWEST_FIRST,
+					include: VIDEO_CARD_INCLUDE
 				}
 			}
 		})
-
-		if (!playlist) {
-			throw new NotFoundException('Плейлист не найден')
-		}
+		if (!playlist) throw new NotFoundException('Playlist not found')
 
 		const otherPlaylists = await this.prisma.playlist.findMany({
 			where: {
 				userId: playlist.userId,
-				id: { not: playlistId }
+				id: { not: playlistId },
+				...(playlist.userId !== viewerId && { isPublic: true })
 			},
-			include: {
-				_count: { select: { videos: true } },
-				videos: {
-					take: 1,
-					orderBy: { viewsCount: 'desc' },
-					select: { thumbnailUrl: true }
-				}
-			},
+			include: PLAYLIST_PREVIEW_INCLUDE,
 			orderBy: { createdAt: 'desc' }
 		})
 
-		const viewsCount = playlist.videos.reduce(
-			(sum, video) => sum + video.viewsCount,
-			0
-		)
-
 		return {
 			...playlist,
-			viewsCount,
+			videos: sortByOrder(playlist.videos, playlist.videoOrder),
+			viewsCount: playlist.videos.reduce(
+				(sum, video) => sum + video.viewsCount,
+				0
+			),
 			otherPlaylists
 		}
 	}
 
 	async getUserPlaylists(userId: string) {
-		const playlists = await this.prisma.playlist.findMany({
+		return this.prisma.playlist.findMany({
 			where: { userId },
-			orderBy: {
-				createdAt: 'desc'
-			},
-			include: {
-				videos: true
-			}
+			orderBy: { createdAt: 'desc' },
+			include: { videos: { select: { id: true, thumbnailUrl: true } } }
 		})
-		return playlists
+	}
+
+	async updatePlaylist(id: string, userId: string, dto: UpdatePlaylistDto) {
+		return this.updateOwned(id, userId, dto)
+	}
+
+	async reorderVideos(
+		id: string,
+		userId: string,
+		{ videoIds }: ReorderPlaylistDto
+	) {
+		return this.updateOwned(id, userId, { videoOrder: videoIds })
+	}
+
+	async deletePlaylist(id: string, userId: string) {
+		const { count } = await this.prisma.playlist.deleteMany({
+			where: { id, userId }
+		})
+		if (!count) throw new NotFoundException('Playlist not found')
+
+		return { id }
 	}
 
 	async toggleVideoInPlaylist(
@@ -81,85 +91,68 @@ export class PlaylistService {
 		videoId: string,
 		userId: string
 	) {
-		const playlist = await this.prisma.playlist.findFirst({
-			where: {
-				id: playlistId,
-				userId
-			},
-			include: {
-				videos: true
+		const [playlist, video] = await Promise.all([
+			this.prisma.playlist.findFirst({
+				where: { id: playlistId, userId },
+				select: { videos: { where: { id: videoId }, select: { id: true } } }
+			}),
+			this.prisma.video.findUnique({
+				where: { id: videoId },
+				select: { id: true }
+			})
+		])
+		if (!playlist) throw new NotFoundException('Playlist not found')
+		if (!video) throw new NotFoundException('Video not found')
+
+		const isInPlaylist = !playlist.videos.length
+
+		await this.prisma.playlist.update({
+			where: { id: playlistId },
+			data: {
+				videos: isInPlaylist
+					? { connect: { id: videoId } }
+					: { disconnect: { id: videoId } }
 			}
 		})
 
-		if (!playlist) {
-			throw new NotFoundException('Плейлист не найден или недоступен')
-		}
-
-		const videoExists = await this.prisma.video.findUnique({
-			where: { id: videoId }
-		})
-
-		if (!videoExists) {
-			throw new NotFoundException('Видео не найдено')
-		}
-
-		const isVideoInPlaylist = playlist.videos.some(
-			video => video.id === videoId
-		)
-
-		if (isVideoInPlaylist) {
-			await this.prisma.playlist.update({
-				where: { id: playlistId },
-				data: {
-					videos: {
-						disconnect: { id: videoId }
-					}
-				}
-			})
-			return { message: 'Видео удалено из плейлиста' }
-		} else {
-			await this.prisma.playlist.update({
-				where: { id: playlistId },
-				data: {
-					videos: {
-						connect: { id: videoId }
-					}
-				}
-			})
-			return { message: 'Видео добавлено в плейлист' }
-		}
+		return { isInPlaylist }
 	}
 
-	async createPlaylist(userId: string, createPlaylistDto: CreatePlaylistDto) {
-		const { title, videoPublicId } = createPlaylistDto
-
-		let video = null
-
+	async createPlaylist(
+		userId: string,
+		{ title, isPublic, videoPublicId }: CreatePlaylistDto
+	) {
 		if (videoPublicId) {
-			video = await this.prisma.video.findUnique({
-				where: { publicId: videoPublicId }
+			const video = await this.prisma.video.findUnique({
+				where: { publicId: videoPublicId },
+				select: { id: true }
 			})
-
-			if (!video) {
-				throw new NotFoundException('Видео не найдено')
-			}
+			if (!video) throw new NotFoundException('Video not found')
 		}
 
-		const playlist = await this.prisma.playlist.create({
+		return this.prisma.playlist.create({
 			data: {
 				title,
+				isPublic,
 				userId,
-				videos: video
-					? {
-							connect: { publicId: videoPublicId }
-						}
-					: undefined
-			},
-			include: {
-				videos: true
+				...(videoPublicId && {
+					videos: { connect: { publicId: videoPublicId } }
+				})
 			}
 		})
+	}
 
-		return playlist
+	private async updateOwned(
+		id: string,
+		userId: string,
+		data: Prisma.PlaylistUpdateManyMutationInput
+	) {
+		const { count } = await this.prisma.playlist.updateMany({
+			where: { id, userId },
+			data
+		})
+		if (!count) throw new NotFoundException('Playlist not found')
+
+		return { id }
 	}
 }

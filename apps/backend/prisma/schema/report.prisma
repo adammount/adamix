@@ -1,0 +1,32 @@
+enum ReportReason {
+  SPAM
+  VIOLENCE
+  SEXUAL
+  COPYRIGHT
+  OTHER
+}
+
+model Report {
+  id String @id @default(cuid())
+
+  reason ReportReason
+  text   String?
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId String @map("user_id")
+
+  video   Video?  @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  videoId String? @map("video_id")
+
+  comment   VideoComment? @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  commentId String?       @map("comment_id")
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@unique([userId, videoId])
+  @@unique([userId, commentId])
+  @@index([videoId])
+  @@index([commentId])
+  @@index([createdAt])
+  @@map("report")
+}

@@ -1,4 +1,10 @@
-import { applyDecorators, UseGuards } from '@nestjs/common'
+import { UseGuards } from '@nestjs/common'
+import { AdminGuard } from '../guards/admin.guard'
 import { JwtAuthGuard } from '../guards/jwt.guard'
+import { OptionalJwtAuthGuard } from '../guards/optional-jwt.guard'
 
-export const Auth = () => applyDecorators(UseGuards(JwtAuthGuard))
+export const Auth = () => UseGuards(JwtAuthGuard)
+
+export const AdminAuth = () => UseGuards(JwtAuthGuard, AdminGuard)
+
+export const OptionalAuth = () => UseGuards(OptionalJwtAuthGuard)

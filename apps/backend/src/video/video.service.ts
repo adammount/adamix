@@ -1,494 +1,155 @@
-import { PrismaService } from '@/prisma.service'
-
-import { buildPagination, getPaginationSkip } from '@/utils/pagination.util'
-
+import type { Prisma } from '@/generated/prisma'
+import { PrismaService } from '@/prisma/prisma.service'
+import {
+	getPageMeta,
+	getPageRange,
+	type IPageParams,
+	splitPageRange
+} from '@/utils/pagination.util'
 import { Injectable, NotFoundException } from '@nestjs/common'
-import { Prisma, Video, VideoTag } from '@/generated/prisma'
+import { VideoQueryDto } from './dto/video-query.dto'
+import { getEngagementScore } from './engagement.util'
+import { extractTitleWords } from './title-words.util'
+import { getVideoFilter, getVideoOrder } from './video-filter.util'
+import { NEWEST_FIRST, VIDEO_CARD_INCLUDE } from './video.include'
+import {
+	getWatchableVideo,
+	type IViewer,
+	PUBLIC_VIDEO
+} from './video-visibility'
+
+const TRENDING_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
+const SIMILAR_LIMIT = 6
+
+type IVideoPageQuery = IPageParams & Partial<VideoQueryDto>
 
 @Injectable()
 export class VideoService {
 	constructor(private readonly prisma: PrismaService) {}
 
-	async getAll(searchTerm?: string, page = 1, limit = 10) {
-		const skip = getPaginationSkip(page, limit)
-		const whereCondition = this.buildWhereCondition(searchTerm)
-
-		const videos = await this.getVideos(whereCondition, skip, limit)
-
-		const totalCount = await this.prisma.video.count({
-			where: whereCondition
-		})
-
-		return buildPagination(videos, page, limit, totalCount)
-	}
-
-	private buildWhereCondition(searchTerm?: string): Prisma.VideoWhereInput {
-		return {
-			isPublic: true,
-			...(searchTerm && {
-				OR: [
-					{
-						title: {
-							contains: searchTerm,
-							mode: 'insensitive'
-						}
-					},
-					{
-						description: {
-							contains: searchTerm,
-							mode: 'insensitive'
-						}
-					},
-					{
-						tags: {
-							some: {
-								name: {
-									contains: searchTerm,
-									mode: 'insensitive'
-								}
-							}
-						}
-					},
-					{
-						channel: {
-							user: {
-								name: {
-									contains: searchTerm,
-									mode: 'insensitive'
-								}
-							}
-						}
-					}
-				]
-			})
-		}
-	}
-
-	private async getVideos(
-		whereCondition: Prisma.VideoWhereInput,
-		skip: number,
-		take: number
+	async getPublicPage(
+		filter: Prisma.VideoWhereInput,
+		{ page, limit, sort, ...query }: IVideoPageQuery
 	) {
-		return this.prisma.video.findMany({
-			where: whereCondition,
-			orderBy: {
-				createdAt: 'desc'
-			},
-			include: {
-				channel: {
-					include: {
-						user: true
-					}
-				},
-				tags: true,
-				comments: true,
-				likes: true
-			},
-			skip,
-			take
-		})
-	}
-
-	async getVideoByPublicId(publicId: string) {
-		const video = await this.findVideoByPublicId(publicId)
-
-		if (!video) {
-			throw new NotFoundException('Video not found')
+		const pagination = { page, limit }
+		const where: Prisma.VideoWhereInput = {
+			AND: [filter, getVideoFilter(query)],
+			...PUBLIC_VIDEO
 		}
 
-		const similarVideos = await this.getSimilarVideos(video)
+		const [videos, totalCount] = await Promise.all([
+			this.prisma.video.findMany({
+				where,
+				orderBy: getVideoOrder(sort),
+				include: VIDEO_CARD_INCLUDE,
+				...getPageRange(pagination)
+			}),
+			this.prisma.video.count({ where })
+		])
 
-		return {
-			...video,
-			similarVideos
-		}
+		return { videos, ...getPageMeta(pagination, totalCount) }
 	}
 
-	private async findVideoByPublicId(publicId: string) {
-		return this.prisma.video.findUnique({
-			where: { publicId },
+	async byPublicId(publicId: string, viewer?: IViewer) {
+		const video = await this.prisma.video.findFirst({
+			where: { publicId, ...getWatchableVideo(viewer) },
 			include: {
-				channel: {
-					include: {
-						subscribers: true,
-						user: true
-					}
-				},
+				...VIDEO_CARD_INCLUDE,
 				tags: true,
-				likes: true,
-				comments: {
-					orderBy: {
-						createdAt: 'desc'
-					},
-					include: {
-						user: {
-							include: {
-								channel: true
-							}
-						}
-					}
-				}
+				_count: { select: { likes: true, comments: true } }
 			}
 		})
+		if (!video) throw new NotFoundException('Video not found')
+
+		return { ...video, similarVideos: await this.getSimilar(video) }
 	}
 
-	async getRecommendations(
-		userId?: string,
-		page = 1,
-		limit = 30,
-		excludeIds: string[] = []
-	) {
-		if (userId) {
-			return this.getPersonalizedRecommendations(
-				userId,
-				page,
-				limit,
-				excludeIds
-			)
-		} else {
-			return this.getGeneralRecommendations(page, limit, excludeIds)
-		}
-	}
+	async getTrending(pagination: IPageParams) {
+		const windowStart = new Date(Date.now() - TRENDING_WINDOW_MS)
 
-	private async getPersonalizedRecommendations(
-		userId: string,
-		page: number,
-		limit: number,
-		excludeIds: string[]
-	) {
-		const skip = getPaginationSkip(page, limit)
-
-		const [watchedVideos, likedVideos, subscriptions] = await Promise.all([
-			this.prisma.watchHistory.findMany({
-				where: { userId },
-				select: { videoId: true }
-			}),
-			this.prisma.videoLike.findMany({
-				where: { userId },
-				select: { videoId: true }
-			}),
-			this.prisma.user.findUnique({
-				where: { id: userId },
+		const [recentVideos, olderCount] = await Promise.all([
+			this.prisma.video.findMany({
+				where: { ...PUBLIC_VIDEO, createdAt: { gte: windowStart } },
 				select: {
-					subscriptions: {
-						select: { id: true }
-					}
+					id: true,
+					viewsCount: true,
+					createdAt: true,
+					_count: { select: { likes: true, comments: true } }
 				}
-			})
-		])
-
-		const interactedVideoIds = [
-			...new Set([
-				...watchedVideos.map(wv => wv.videoId),
-				...likedVideos.map(lv => lv.videoId)
-			])
-		]
-
-		const subscriptionChannelIds =
-			subscriptions?.subscriptions.map(sub => sub.id) || []
-
-		const [tags, titleWords] = await Promise.all([
-			this.prisma.videoTag.findMany({
-				where: {
-					videos: {
-						some: {
-							id: { in: interactedVideoIds }
-						}
-					}
-				},
-				select: { id: true }
 			}),
-			this.getTitleWordsFromVideos(interactedVideoIds)
+			this.prisma.video.count({
+				where: { ...PUBLIC_VIDEO, createdAt: { lt: windowStart } }
+			})
 		])
 
-		const tagIds = tags.map(tag => tag.id)
+		const { primary, rest } = splitPageRange(pagination, recentVideos.length)
+		const ids = recentVideos
+			.map(video => ({ id: video.id, score: getEngagementScore(video) }))
+			.sort((a, b) => b.score - a.score)
+			.slice(primary.skip, primary.skip + primary.take)
+			.map(({ id }) => id)
 
-		const totalCount = await this.prisma.video.count({
-			where: {
-				isPublic: true,
-				id: { notIn: excludeIds },
-				OR: [
-					{ tags: { some: { id: { in: tagIds } } } },
-					{ channelId: { in: subscriptionChannelIds } },
-					...titleWords.map(word => ({
-						title: { contains: word, mode: Prisma.QueryMode.insensitive }
-					}))
-				]
-			}
-		})
-
-		let recommendedVideos = await this.prisma.video.findMany({
-			where: {
-				isPublic: true,
-				id: { notIn: [...interactedVideoIds, ...excludeIds] },
-				OR: [
-					{
-						tags: { some: { id: { in: tagIds } } }
-					},
-					{
-						channelId: { in: subscriptionChannelIds }
-					},
-					...titleWords.map(word => ({
-						title: { contains: word, mode: Prisma.QueryMode.insensitive }
-					}))
-				]
-			},
-			include: {
-				channel: { include: { user: true } },
-				tags: true
-			},
-			orderBy: { createdAt: 'desc' },
-			skip,
-			take: limit
-		})
-
-		if (recommendedVideos.length < limit) {
-			const additionalLimit = limit - recommendedVideos.length
-			const additionalVideos = await this.getGeneralRecommendations(
-				1,
-				additionalLimit,
-				[...excludeIds, ...recommendedVideos.map(video => video.id)]
-			)
-
-			recommendedVideos = recommendedVideos.concat(additionalVideos.videos)
-		}
-		return buildPagination(recommendedVideos, page, limit, totalCount)
-	}
-
-	private async getGeneralRecommendations(
-		page: number,
-		limit: number,
-		excludeIds: string[] = []
-	) {
-		const skip = getPaginationSkip(page, limit)
-
-		const totalVideoCount = await this.prisma.video.count({
-			where: {
-				isPublic: true
-			}
-		})
-
-		const videos = await this.prisma.video.findMany({
-			where: {
-				isPublic: true,
-				id: { notIn: excludeIds }
-			},
-			include: {
-				channel: { include: { user: true } },
-				tags: true
-			},
-			orderBy: { createdAt: 'desc' },
-			skip,
-			take: limit
-		})
-
-		return buildPagination(videos, page, limit, totalVideoCount)
-	}
-
-	private async getTitleWordsFromVideos(videoIds: string[]): Promise<string[]> {
-		const videos = await this.prisma.video.findMany({
-			where: { id: { in: videoIds } },
-			select: { title: true }
-		})
-
-		const titleWords = videos.flatMap(video =>
-			this.extractTitleWords(video.title)
-		)
-		return Array.from(new Set(titleWords))
-	}
-
-	private async getSimilarVideos(video: Video & { tags: VideoTag[] }) {
-		const tagIds = video.tags.map(tag => tag.id)
-		const titleWords = this.extractTitleWords(video.title)
-
-		const similarVideos = await this.prisma.video.findMany({
-			where: {
-				id: {
-					not: video.id
-				},
-				isPublic: true,
-				OR: [
-					{
-						tags: {
-							some: {
-								id: {
-									in: tagIds
-								}
-							}
-						}
-					},
-					{
-						channelId: video.channelId
-					},
-					...titleWords.map(word => ({
-						title: {
-							contains: word,
-							mode: Prisma.QueryMode.insensitive
-						}
-					})),
-					{
-						tags: {
-							some: {
-								name: {
-									in: titleWords,
-									mode: Prisma.QueryMode.insensitive
-								}
-							}
-						}
-					}
-				]
-			},
-			include: {
-				channel: {
-					include: {
-						user: true
-					}
-				}
-			},
-			orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
-			take: 6
-		})
-
-		return similarVideos
-	}
-
-	private extractTitleWords(title: string): string[] {
-		return title
-			.toLowerCase()
-			.split(' ')
-			.map(word => word.trim())
-			.filter(word => word.length > 2)
-	}
-
-	async byChannel(channelId: string, page = 1, limit = 10) {
-		const skip = getPaginationSkip(page, limit)
-
-		const videos = await this.prisma.video.findMany({
-			where: {
-				channelId,
-				isPublic: true
-			},
-			orderBy: {
-				createdAt: 'desc'
-			},
-			include: {
-				channel: {
-					include: {
-						user: true
-					}
-				}
-			},
-			skip,
-			take: limit
-		})
-
-		const totalCount = await this.prisma.video.count({
-			where: {
-				channelId,
-				isPublic: true
-			}
-		})
-
-		return buildPagination(videos, page, limit, totalCount)
-	}
-
-	async getTrendingVideos() {
-		const oneWeekAgo = new Date()
-		oneWeekAgo.setDate(oneWeekAgo.getDate() - 7)
-
-		const recentVideos = await this.prisma.video.findMany({
-			where: {
-				isPublic: true,
-				createdAt: {
-					gte: oneWeekAgo
-				}
-			},
-			include: {
-				tags: true,
-				likes: true,
-				comments: true,
-				channel: {
-					include: {
-						user: true,
-						_count: {
-							select: { subscribers: true }
-						}
-					}
-				}
-			}
-		})
-
-		const videosWithScore = recentVideos.map(video => {
-			const hoursSincePublished =
-				(new Date().getTime() - video.createdAt.getTime()) / (1000 * 60 * 60)
-			const engagementScore =
-				(video.viewsCount * 1 +
-					video.likes.length * 2 +
-					video.comments.length * 3) /
-				Math.pow(hoursSincePublished + 2, 1.5)
-
-			return {
-				...video,
-				engagementScore
-			}
-		})
-
-		videosWithScore.sort((a, b) => b.engagementScore - a.engagementScore)
-
-		let trendingVideos = videosWithScore.slice(0, 6)
-
-		if (trendingVideos.length < 6) {
-			const needed = 6 - trendingVideos.length
-
-			const additionalVideos = await this.prisma.video.findMany({
-				where: {
-					isPublic: true,
-					id: {
-						notIn: trendingVideos.map(video => video.id)
-					}
-				},
-				orderBy: {
-					viewsCount: 'desc'
-				},
-				include: {
-					tags: true,
-					likes: true,
-					comments: true,
-					channel: {
-						include: {
-							user: true,
-							_count: {
-								select: { subscribers: true }
-							}
-						}
-					}
-				},
-				take: needed
+		const [trendingVideos, popularVideos] = await Promise.all([
+			this.prisma.video.findMany({
+				where: { id: { in: ids } },
+				include: VIDEO_CARD_INCLUDE
+			}),
+			this.prisma.video.findMany({
+				where: { ...PUBLIC_VIDEO, createdAt: { lt: windowStart } },
+				orderBy: getVideoOrder('popular'),
+				include: VIDEO_CARD_INCLUDE,
+				...rest
 			})
+		])
 
-			trendingVideos = trendingVideos.concat(
-				additionalVideos.map(video => ({
-					...video,
-					engagementScore: 0
-				}))
-			)
+		trendingVideos.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id))
+		return {
+			videos: [...trendingVideos, ...popularVideos],
+			...getPageMeta(pagination, recentVideos.length + olderCount)
 		}
-
-		return trendingVideos
 	}
 
 	async updateViewsCount(publicId: string) {
-		const video = await this.prisma.video.update({
-			where: { publicId },
-			data: {
-				viewsCount: {
-					increment: 1
-				}
-			}
+		const { count } = await this.prisma.video.updateMany({
+			where: { publicId, ...PUBLIC_VIDEO },
+			data: { viewsCount: { increment: 1 } }
 		})
+		if (!count) throw new NotFoundException('Video not found')
 
-		if (!video) throw new NotFoundException('Video not found')
+		return true
+	}
 
-		return video
+	private async getSimilar({
+		id,
+		title,
+		channelId,
+		tags
+	}: {
+		id: string
+		title: string
+		channelId: string
+		tags: { id: string }[]
+	}) {
+		const titleWords = extractTitleWords(title)
+
+		return this.prisma.video.findMany({
+			where: {
+				id: { not: id },
+				...PUBLIC_VIDEO,
+				OR: [
+					{ channelId },
+					{ tags: { some: { id: { in: tags.map(tag => tag.id) } } } },
+					{
+						tags: { some: { name: { in: titleWords, mode: 'insensitive' } } }
+					},
+					...titleWords.map(word => ({
+						title: { contains: word, mode: 'insensitive' as const }
+					}))
+				]
+			},
+			include: VIDEO_CARD_INCLUDE,
+			orderBy: NEWEST_FIRST,
+			take: SIMILAR_LIMIT
+		})
 	}
 }

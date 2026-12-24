@@ -1,11 +1,11 @@
-import { PrismaService } from '@/prisma.service'
+import { VideoModule } from '@/video/video.module'
 import { Module } from '@nestjs/common'
 import { CategoryController } from './category.controller'
 import { CategoryService } from './category.service'
 
 @Module({
+	imports: [VideoModule],
 	controllers: [CategoryController],
-	providers: [CategoryService, PrismaService],
-	exports: [CategoryService]
+	providers: [CategoryService]
 })
 export class CategoryModule {}

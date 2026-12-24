@@ -1,20 +1,29 @@
-import { Transform } from 'class-transformer'
-import { IsInt, IsOptional, IsString, Min } from 'class-validator'
+import { Type } from 'class-transformer'
+import {
+	IsInt,
+	IsOptional,
+	IsString,
+	Max,
+	MaxLength,
+	Min
+} from 'class-validator'
 
 export class PaginationQueryDto {
 	@IsOptional()
 	@IsString()
+	@MaxLength(200)
 	searchTerm?: string
 
 	@IsOptional()
-	@Transform(({ value }) => parseInt(value, 10))
+	@Type(() => Number)
 	@IsInt()
 	@Min(1)
-	page?: number
+	page: number = 1
 
 	@IsOptional()
-	@Transform(({ value }) => parseInt(value, 10))
+	@Type(() => Number)
 	@IsInt()
 	@Min(1)
-	limit?: number
+	@Max(100)
+	limit: number = 30
 }

@@ -7,10 +7,14 @@ model Playlist {
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
   userId String @map("user_id")
 
-  videos Video[]
+  isPublic Boolean @default(true) @map("is_public")
+
+  videos     Video[]
+  videoOrder String[] @default([]) @map("video_order")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
+  @@index([userId, createdAt])
   @@map("playlist")
 }

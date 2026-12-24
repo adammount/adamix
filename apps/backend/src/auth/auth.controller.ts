@@ -1,3 +1,6 @@
+import type { Locale } from '@/i18n/locale'
+import { RequestLocale } from '@/i18n/request-locale.decorator'
+import { CurrentUser } from '@/user/decorators/user.decorator'
 import {
 	Body,
 	Controller,
@@ -9,60 +12,106 @@ import {
 	Req,
 	Res,
 	UnauthorizedException,
-	UseGuards,
-	UsePipes,
-	ValidationPipe
+	UseGuards
 } from '@nestjs/common'
+import { ConfigService } from '@nestjs/config'
+import { Throttle, ThrottlerGuard } from '@nestjs/throttler'
 import { Recaptcha } from '@nestlab/google-recaptcha'
-import { Request, Response } from 'express'
+import type { Request, Response } from 'express'
+import { AuthCookieService } from './auth-cookie.service'
+import { REFRESH_TOKEN_COOKIE } from './auth.constants'
 import { AuthService } from './auth.service'
+import { Auth } from './decorators/auth.decorator'
 import { AuthDto } from './dto/auth.dto'
 import { OriginGuard } from './guards/origin.guard'
-import { RefreshTokenService } from './refresh-token.service'
+import { ForgotPasswordDto, ResetPasswordDto } from './dto/password.dto'
+import { EmailVerificationService } from './email-verification.service'
+import { PasswordResetService } from './password-reset.service'
+import { SessionService } from './session.service'
 
 @Controller()
 export class AuthController {
 	constructor(
 		private readonly authService: AuthService,
-		private readonly refreshTokenService: RefreshTokenService
+		private readonly authCookieService: AuthCookieService,
+		private readonly sessionService: SessionService,
+		private readonly emailVerification: EmailVerificationService,
+		private readonly passwordReset: PasswordResetService,
+		private readonly configService: ConfigService
 	) {}
 
-	@UsePipes(new ValidationPipe())
 	@HttpCode(200)
+	@UseGuards(ThrottlerGuard)
+	@Throttle({ default: { limit: 10, ttl: 60_000 } })
 	@Recaptcha()
 	@Post('auth/login')
-	async login(@Body() dto: AuthDto, @Res({ passthrough: true }) res: Response) {
-		const { refreshToken, ...response } = await this.authService.login(dto)
-
-		this.refreshTokenService.addRefreshTokenToResponse(res, refreshToken)
-
-		return response
+	async login(
+		@Body() dto: AuthDto,
+		@RequestLocale() locale: Locale,
+		@Res({ passthrough: true }) res: Response
+	) {
+		const { user, tokens } = await this.authService.login(dto, locale)
+		this.authCookieService.setTokens(res, tokens)
+		return { user }
 	}
 
-	@UsePipes(new ValidationPipe())
 	@HttpCode(200)
+	@UseGuards(ThrottlerGuard)
+	@Throttle({ default: { limit: 5, ttl: 60_000 } })
 	@Recaptcha()
 	@Post('auth/register')
 	async register(
 		@Body() dto: AuthDto,
+		@RequestLocale() locale: Locale,
 		@Res({ passthrough: true }) res: Response
 	) {
-		const { refreshToken, ...response } = await this.authService.register(dto)
-		this.refreshTokenService.addRefreshTokenToResponse(res, refreshToken)
-		return response
+		const { user, tokens } = await this.authService.register(dto, locale)
+		this.authCookieService.setTokens(res, tokens)
+		return { user }
 	}
 
 	@Get('verify-email')
+	@UseGuards(ThrottlerGuard)
 	@Redirect()
 	async verifyEmail(@Query('token') token?: string) {
 		if (!token) {
 			throw new UnauthorizedException('Token not passed')
 		}
 
-		await this.authService.verifyEmail(token)
+		await this.emailVerification.verify(token)
 
-		const clientUrl = process.env.CLIENT_URL || 'http://localhost:3000'
+		const clientUrl =
+			this.configService.get('CLIENT_URL') || 'http://localhost:3000'
 		return { url: `${clientUrl}/verified`, statusCode: 302 }
+	}
+
+	@HttpCode(200)
+	@UseGuards(ThrottlerGuard)
+	@Throttle({ default: { limit: 3, ttl: 60_000 } })
+	@Auth()
+	@Post('auth/resend-verification')
+	async resendVerification(@CurrentUser('id') userId: string) {
+		await this.emailVerification.send(userId)
+		return true
+	}
+
+	@HttpCode(200)
+	@UseGuards(ThrottlerGuard)
+	@Throttle({ default: { limit: 5, ttl: 60_000 } })
+	@Recaptcha()
+	@Post('auth/forgot-password')
+	async forgotPassword(@Body() { email }: ForgotPasswordDto) {
+		await this.passwordReset.request(email)
+		return true
+	}
+
+	@HttpCode(200)
+	@UseGuards(ThrottlerGuard)
+	@Throttle({ default: { limit: 10, ttl: 60_000 } })
+	@Post('auth/reset-password')
+	async resetPassword(@Body() dto: ResetPasswordDto) {
+		await this.passwordReset.reset(dto)
+		return true
 	}
 
 	@HttpCode(200)
@@ -72,28 +121,25 @@ export class AuthController {
 		@Req() req: Request,
 		@Res({ passthrough: true }) res: Response
 	) {
-		const refreshTokenFromCookies =
-			req.cookies[this.refreshTokenService.REFRESH_TOKEN_NAME]
-
-		if (!refreshTokenFromCookies) {
-			this.refreshTokenService.removeRefreshTokenFromResponse(res)
-			throw new UnauthorizedException('Refresh token not passed')
+		try {
+			const { user, tokens } = await this.authService.getNewTokens(
+				req.cookies[REFRESH_TOKEN_COOKIE]
+			)
+			this.authCookieService.setTokens(res, tokens)
+			return { user }
+		} catch (err) {
+			if (err instanceof UnauthorizedException) {
+				this.authCookieService.clearTokens(res)
+			}
+			throw err
 		}
-
-		const { refreshToken, ...response } = await this.authService.getNewTokens(
-			refreshTokenFromCookies
-		)
-
-		this.refreshTokenService.addRefreshTokenToResponse(res, refreshToken)
-
-		return response
 	}
 
 	@HttpCode(200)
 	@Post('auth/logout')
-	async logout(@Res({ passthrough: true }) res: Response) {
-		this.refreshTokenService.removeRefreshTokenFromResponse(res)
-
+	async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+		this.authCookieService.clearTokens(res)
+		await this.sessionService.end(req.cookies[REFRESH_TOKEN_COOKIE])
 		return true
 	}
 }

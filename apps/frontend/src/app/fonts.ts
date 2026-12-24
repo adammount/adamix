@@ -19,6 +19,7 @@ export const plusJakartaSans = localFont({
 		}
 	],
 	variable: '--font-jakarta',
+	adjustFontFallback: false,
 	display: 'swap'
 })
 

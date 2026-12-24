@@ -1,48 +1,63 @@
+import { Auth } from '@/auth/decorators/auth.decorator'
+import { PaginationQueryDto } from '@/dto/pagination.dto'
+import { CurrentUser } from '@/user/decorators/user.decorator'
 import {
 	Body,
 	Controller,
 	Delete,
 	Get,
 	HttpCode,
+	Param,
 	Post,
-	Query,
-	UsePipes,
-	ValidationPipe
+	Put,
+	Query
 } from '@nestjs/common'
-import { Auth } from 'src/auth/decorators/auth.decorator'
-import { CurrentUser } from 'src/user/decorators/user.decorator'
-import { PaginationQueryDto } from '@/dto/pagination.dto'
+import { AddToHistoryDto } from './dto/add-to-history.dto'
+import { SavePositionDto } from './dto/save-position.dto'
 import { WatchHistoryService } from './watch-history.service'
 
+@Auth()
 @Controller('watch-history')
 export class WatchHistoryController {
 	constructor(private readonly watchHistoryService: WatchHistoryService) {}
 
 	@Get()
-	@Auth()
-	async getUserHistory(
+	getUserHistory(
 		@CurrentUser('id') userId: string,
-		@Query() paginationQuery: PaginationQueryDto
+		@Query() pagination: PaginationQueryDto
 	) {
-		const { page, limit } = paginationQuery
-		return this.watchHistoryService.getByUserId(userId, page, limit)
+		return this.watchHistoryService.getByUserId(userId, pagination)
 	}
 
 	@Post()
-	@Auth()
-	@UsePipes(new ValidationPipe())
 	@HttpCode(200)
-	async addToHistory(
+	addToHistory(
 		@CurrentUser('id') userId: string,
-		@Body('videoId') videoId: string
+		@Body() { videoId }: AddToHistoryDto
 	) {
 		return this.watchHistoryService.addToHistory(userId, videoId)
 	}
 
+	@Put(':videoId')
+	savePosition(
+		@CurrentUser('id') userId: string,
+		@Param('videoId') videoId: string,
+		@Body() { position }: SavePositionDto
+	) {
+		return this.watchHistoryService.savePosition(userId, videoId, position)
+	}
+
+	@Delete(':videoId')
+	removeFromHistory(
+		@CurrentUser('id') userId: string,
+		@Param('videoId') videoId: string
+	) {
+		return this.watchHistoryService.removeFromHistory(userId, videoId)
+	}
+
 	@Delete()
-	@Auth()
 	@HttpCode(200)
-	async clearHistory(@CurrentUser('id') userId: string) {
+	clearHistory(@CurrentUser('id') userId: string) {
 		return this.watchHistoryService.clearHistory(userId)
 	}
 }

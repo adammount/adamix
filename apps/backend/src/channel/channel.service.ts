@@ -1,5 +1,18 @@
-import { PrismaService } from '@/prisma.service'
+import { PUBLIC_VIDEO } from '@/video/video-visibility'
+import { PLAYLIST_PREVIEW_INCLUDE } from '@/playlist/playlist.include'
+import { PrismaService } from '@/prisma/prisma.service'
+import { generateUniqueSlug, slugifyEmail } from '@/utils/slug.util'
+import { VIDEO_CARD_INCLUDE } from '@/video/video.include'
 import { Injectable, NotFoundException } from '@nestjs/common'
+import {
+	buildDailyChart,
+	getChartStart,
+	type IChartPoint
+} from './daily-chart.util'
+
+const CHART_DAYS = 28
+const PREVIEW_VIDEOS_LIMIT = 3
+const RECENT_COMMENTS_LIMIT = 5
 
 @Injectable()
 export class ChannelService {
@@ -7,173 +20,136 @@ export class ChannelService {
 
 	async bySlug(slug: string) {
 		const channel = await this.prisma.channel.findUnique({
-			where: { slug },
-
+			where: { slug, user: { isBlocked: false } },
 			include: {
 				user: true,
-
 				videos: {
-					orderBy: {
-						createdAt: 'desc'
-					},
-					include: {
-						channel: {
-							include: {
-								user: true,
-								_count: { select: { subscribers: true } }
-							}
-						}
-					}
+					where: PUBLIC_VIDEO,
+					orderBy: { createdAt: 'desc' },
+					take: PREVIEW_VIDEOS_LIMIT,
+					include: VIDEO_CARD_INCLUDE
 				},
-				subscribers: true,
-				_count: { select: { subscribers: true, videos: true } }
+				_count: {
+					select: { subscribers: true, videos: { where: PUBLIC_VIDEO } }
+				}
 			}
 		})
 		if (!channel) throw new NotFoundException('Channel not found')
 
-		const playlists = await this.prisma.playlist.findMany({
+		const settings = await this.prisma.userSettings.findUnique({
 			where: { userId: channel.userId },
-			include: {
-				_count: { select: { videos: true } },
-				videos: {
-					take: 1,
-					orderBy: { viewsCount: 'desc' },
-					select: { thumbnailUrl: true }
-				}
-			},
+			select: { profileVisibility: true }
+		})
+		if (settings?.profileVisibility === false) {
+			return {
+				...channel,
+				description: null,
+				videos: [],
+				playlists: [],
+				isHidden: true
+			}
+		}
+
+		const playlists = await this.prisma.playlist.findMany({
+			where: { userId: channel.userId, isPublic: true },
+			include: PLAYLIST_PREVIEW_INCLUDE,
 			orderBy: { createdAt: 'desc' }
 		})
 
-		return {
-			...channel,
-			playlists
-		}
+		return { ...channel, playlists, isHidden: false }
 	}
 
-	async getAll() {
-		return this.prisma.channel.findMany()
+	async generateSlug(email: string) {
+		return generateUniqueSlug(slugifyEmail(email), async slug =>
+			Boolean(
+				await this.prisma.channel.findUnique({
+					where: { slug },
+					select: { id: true }
+				})
+			)
+		)
 	}
 
 	async getDashboard(userId: string) {
 		const channel = await this.prisma.channel.findUnique({
 			where: { userId },
-			include: {
-				_count: { select: { subscribers: true } },
-				videos: {
-					orderBy: { createdAt: 'desc' },
-					include: {
-						_count: { select: { likes: true, comments: true } }
-					}
-				}
-			}
+			select: { id: true, _count: { select: { subscribers: true } } }
 		})
-
 		if (!channel) throw new NotFoundException('Channel not found')
 
-		const videoIds = channel.videos.map(video => video.id)
+		const channelId = channel.id
+		const chartStart = getChartStart(CHART_DAYS)
 
-		const totalViews = channel.videos.reduce(
-			(sum, video) => sum + video.viewsCount,
-			0
-		)
-		const totalLikes = channel.videos.reduce(
-			(sum, video) => sum + video._count.likes,
-			0
-		)
-		const totalComments = channel.videos.reduce(
-			(sum, video) => sum + video._count.comments,
-			0
-		)
-
-		const recentComments = await this.prisma.videoComment.findMany({
-			where: { videoId: { in: videoIds } },
-			include: {
-				user: {
-					include: { channel: true }
-				}
-			},
-			orderBy: { createdAt: 'desc' },
-			take: 5
-		})
-
-		const since = new Date()
-		since.setDate(since.getDate() - 28)
-
-		const watchEvents = await this.prisma.watchHistory.findMany({
-			where: {
-				videoId: { in: videoIds },
-				watchedAt: { gte: since }
-			},
-			select: { watchedAt: true }
-		})
-
-		const viewsByDay = new Map<string, number>()
-		for (const event of watchEvents) {
-			const key = event.watchedAt.toISOString().slice(0, 10)
-			viewsByDay.set(key, (viewsByDay.get(key) ?? 0) + 1)
-		}
-
-		const chart: { date: string; views: number }[] = []
-		for (let i = 27; i >= 0; i--) {
-			const date = new Date(since)
-			date.setDate(since.getDate() + (28 - i))
-			const key = date.toISOString().slice(0, 10)
-			chart.push({ date: key, views: viewsByDay.get(key) ?? 0 })
-		}
-
-		const latestVideo = channel.videos[0] ?? null
+		const [
+			totals,
+			totalLikes,
+			totalComments,
+			videos,
+			recentComments,
+			viewsByDay
+		] = await Promise.all([
+			this.prisma.video.aggregate({
+				where: { channelId },
+				_sum: { viewsCount: true },
+				_count: true
+			}),
+			this.prisma.videoLike.count({ where: { video: { channelId } } }),
+			this.prisma.videoComment.count({ where: { video: { channelId } } }),
+			this.prisma.video.findMany({
+				where: { channelId },
+				orderBy: { createdAt: 'desc' },
+				take: PREVIEW_VIDEOS_LIMIT,
+				include: { _count: { select: { likes: true, comments: true } } }
+			}),
+			this.prisma.videoComment.findMany({
+				where: { video: { channelId } },
+				include: { user: { include: { channel: true } } },
+				orderBy: { createdAt: 'desc' },
+				take: RECENT_COMMENTS_LIMIT
+			}),
+			this.prisma.$queryRaw<IChartPoint[]>`
+				SELECT to_char(h.watched_at, 'YYYY-MM-DD') AS date, COUNT(*)::int AS views
+				FROM watch_history h
+				JOIN video v ON v.id = h.video_id
+				WHERE v.channel_id = ${channelId} AND h.watched_at >= ${chartStart}
+				GROUP BY 1
+			`
+		])
 
 		return {
 			totalSubscribers: channel._count.subscribers,
-			totalViews,
+			totalVideos: totals._count,
+			totalViews: totals._sum.viewsCount ?? 0,
 			totalLikes,
 			totalComments,
-			latestVideo,
-			videos: channel.videos.slice(0, 3),
+			latestVideo: videos[0] ?? null,
+			videos,
 			recentComments,
-			chart
+			chart: buildDailyChart(viewsByDay, chartStart, CHART_DAYS)
 		}
 	}
 
 	async toggleSubscribe(slug: string, userId: string) {
 		const channel = await this.prisma.channel.findUnique({
 			where: { slug },
-			select: { id: true }
+			select: {
+				id: true,
+				subscribers: { where: { id: userId }, select: { id: true } }
+			}
 		})
 		if (!channel) throw new NotFoundException('Channel not found')
 
-		const isSubscribed =
-			(await this.prisma.user.count({
-				where: {
-					id: userId,
-					subscriptions: {
-						some: { id: channel.id }
-					}
-				}
-			})) > 0
+		const isSubscribed = !channel.subscribers.length
 
-		if (isSubscribed) {
-			await this.prisma.user.update({
-				where: { id: userId },
-				data: {
-					subscriptions: {
-						disconnect: { id: channel.id }
-					}
-				}
-			})
+		await this.prisma.channel.update({
+			where: { id: channel.id },
+			data: {
+				subscribers: isSubscribed
+					? { connect: { id: userId } }
+					: { disconnect: { id: userId } }
+			}
+		})
 
-			return { message: 'Unsubscribed successfully', isSubscribed: false }
-		} else {
-			await this.prisma.user.update({
-				where: { id: userId },
-				data: {
-					subscriptions: {
-						connect: { id: channel.id }
-					}
-				}
-			})
-
-			return { message: 'Subscribed successfully', isSubscribed: true }
-		}
+		return { isSubscribed }
 	}
 }

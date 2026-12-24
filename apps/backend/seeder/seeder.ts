@@ -28,7 +28,7 @@ const adapter = new PrismaPg({
 const prisma = new PrismaClient({ adapter })
 
 async function main() {
-	const isKeepData = process.env.SEED_KEEP_DATA === 'true'
+	const isKeepData = process.env.SEED_KEEP_DATA !== 'false'
 
 	console.log('Начало заполнения базы данных...')
 
@@ -36,11 +36,11 @@ async function main() {
 		const existingVideos = await prisma.video.count()
 		if (existingVideos > 0) {
 			console.log(
-				`SEED_KEEP_DATA=true, в базе уже ${existingVideos} видео — сидер пропущен.`
+				`В базе уже ${existingVideos} видео — сидер пропущен. Для перезаливки с очисткой задайте SEED_KEEP_DATA=false.`
 			)
 			return
 		}
-		console.log('SEED_KEEP_DATA=true, база пустая — заполняем без очистки.')
+		console.log('База пустая — заполняем без очистки.')
 	} else {
 		console.log('Очистка существующих данных...')
 		await prisma.watchHistory.deleteMany()
@@ -54,15 +54,11 @@ async function main() {
 		await prisma.user.deleteMany()
 		console.log('Данные очищены.')
 	}
-
-	// Массивы для хранения созданных пользователей и каналов
 	const users = []
 	const channelSlugToId: { [key: string]: string } = {}
 	const channelSlugToUserId: { [key: string]: string } = {}
 	const videosByChannel: { [key: string]: string[] } = {}
 	const allVideoIds: string[] = []
-
-	// Создаём каналы и пользователей
 	console.log('Создание каналов и пользователей...')
 	for (const channel of CHANNELS) {
 		const password = '123456'
@@ -107,11 +103,8 @@ async function main() {
 		})
 	}
 	console.log('Категории созданы.')
-
-	// Создаём видео
 	console.log('Создание видео, комментариев, лайков и тегов...')
 	for (const videoData of VIDEOS) {
-		// Получаем channelId из channelSlug
 		const channelId = channelSlugToId[videoData.channelSlug]
 
 		if (!channelId) {
@@ -120,16 +113,12 @@ async function main() {
 			)
 			continue
 		}
-
-		// Генерируем случайную дату создания (от 0 до 365 дней назад)
 		const createdAt = faker.date.between({
 			from: faker.date.recent({
 				days: 365
 			}),
 			to: new Date()
 		})
-
-		// Создаём видео
 		const video = await prisma.video.create({
 			data: {
 				publicId: nanoid(10),
@@ -163,11 +152,8 @@ async function main() {
 		allVideoIds.push(video.id)
 
 		console.log(`Видео '${video.title}' создано.`)
-
-		// Генерируем случайное количество комментариев (от 1 до 10)
 		const numComments = faker.number.int({ min: 1, max: 10 })
 		for (let i = 0; i < numComments; i++) {
-			// Создаём нового пользователя для комментария
 			const randomUser = await prisma.user.create({
 				data: {
 					name: faker.person.fullName(),
@@ -185,13 +171,10 @@ async function main() {
 				}
 			})
 		}
-
-		// Генерируем случайное количество лайков (от 1 до 10)
 		const numLikes = faker.number.int({ min: 1, max: 10 })
 		const likedUserIds = new Set<string>()
 
 		for (let i = 0; i < numLikes; i++) {
-			// Создаём нового пользователя для лайка
 			const randomUser = await prisma.user.create({
 				data: {
 					name: faker.person.fullName(),

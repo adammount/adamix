@@ -1,4 +1,4 @@
-import { PrismaService } from '@/prisma.service'
+import { PrismaService } from '@/prisma/prisma.service'
 import { Injectable } from '@nestjs/common'
 
 import { UpdateSettingsDto } from './dto/update-settings.dto'
@@ -8,11 +8,12 @@ export class SettingsService {
 	constructor(private readonly prisma: PrismaService) {}
 
 	async getByUserId(userId: string) {
-		return this.prisma.userSettings.upsert({
-			where: { userId },
-			update: {},
-			create: { userId }
+		await this.prisma.userSettings.createMany({
+			data: { userId },
+			skipDuplicates: true
 		})
+
+		return this.prisma.userSettings.findUnique({ where: { userId } })
 	}
 
 	async update(userId: string, dto: UpdateSettingsDto) {

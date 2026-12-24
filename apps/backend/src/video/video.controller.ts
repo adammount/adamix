@@ -1,61 +1,74 @@
-import { Controller, Get, HttpCode, Param, Put, Query } from '@nestjs/common'
-
+import { OptionalAuth } from '@/auth/decorators/auth.decorator'
+import { VISIBLE_OWNER } from '@/channel/channel-visibility'
 import { PaginationQueryDto } from '@/dto/pagination.dto'
+import { CurrentUser } from '@/user/decorators/user.decorator'
+import {
+	Controller,
+	Get,
+	HttpCode,
+	Param,
+	Put,
+	Query,
+	UseGuards
+} from '@nestjs/common'
+import { ThrottlerGuard } from '@nestjs/throttler'
+import { VideoQueryDto } from './dto/video-query.dto'
+import { RecommendationService } from './recommendation.service'
+import type { IViewer } from './video-visibility'
 import { VideoService } from './video.service'
 
 @Controller('videos')
 export class VideoController {
-	constructor(private readonly videoService: VideoService) {}
+	constructor(
+		private readonly videoService: VideoService,
+		private readonly recommendationService: RecommendationService
+	) {}
 
 	@Get('by-publicId/:publicId')
-	async getVideoByPublicId(@Param('publicId') publicId: string) {
-		return this.videoService.getVideoByPublicId(publicId)
+	@OptionalAuth()
+	byPublicId(
+		@Param('publicId') publicId: string,
+		@CurrentUser() viewer?: IViewer
+	) {
+		return this.videoService.byPublicId(publicId, viewer)
 	}
 
 	@Get('by-channel/:channelId')
-	async byChannel(
+	byChannel(
 		@Param('channelId') channelId: string,
-		@Query() paginationQuery: PaginationQueryDto
+		@Query() pagination: PaginationQueryDto
 	) {
-		const { page, limit } = paginationQuery
-		return this.videoService.byChannel(channelId, page, limit)
+		return this.videoService.getPublicPage(
+			{ channelId, channel: { user: VISIBLE_OWNER } },
+			pagination
+		)
 	}
 
 	@Get()
-	async getAll(@Query() paginationQuery: PaginationQueryDto) {
-		const { page, limit, searchTerm } = paginationQuery
-		return this.videoService.getAll(searchTerm, page, limit)
-	}
-
-	@Get('games')
-	async getVideoGames() {
-		return this.videoService.getAll('game')
+	getAll(@Query() query: VideoQueryDto) {
+		return this.videoService.getPublicPage({}, query)
 	}
 
 	@Get('trending')
-	async getTrending() {
-		return this.videoService.getTrendingVideos()
+	getTrending(@Query() pagination: PaginationQueryDto) {
+		return this.videoService.getTrending(pagination)
 	}
 
 	@Get('explore')
-	async getExplore(
-		@Query() paginationQuery: PaginationQueryDto,
-		@Query('userId') userId?: string,
-		@Query('excludeIds') excludeIds?: string
+	@OptionalAuth()
+	getExplore(
+		@Query() pagination: PaginationQueryDto,
+		@CurrentUser('id') userId?: string
 	) {
-		const excludeIdArray = excludeIds ? excludeIds.split(',') : []
-		const { page, limit } = paginationQuery
-		return this.videoService.getRecommendations(
-			userId,
-			page,
-			limit,
-			excludeIdArray
-		)
+		return userId
+			? this.recommendationService.getForUser(userId, pagination)
+			: this.videoService.getPublicPage({}, pagination)
 	}
 
 	@Put('update-views-count/:publicId')
 	@HttpCode(200)
-	async updateViewsCount(@Param('publicId') publicId: string) {
+	@UseGuards(ThrottlerGuard)
+	updateViewsCount(@Param('publicId') publicId: string) {
 		return this.videoService.updateViewsCount(publicId)
 	}
 }

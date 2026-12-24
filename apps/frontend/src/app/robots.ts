@@ -1,13 +1,13 @@
 import type { MetadataRoute } from 'next'
 
-import { SITE_URL } from '@/constants/constants'
+import { SITE_URL } from '@/shared/config/site'
 
 export default function robots(): MetadataRoute.Robots {
 	return {
 		rules: {
 			userAgent: '*',
 			allow: '/',
-			disallow: ['/auth', '/studio', '/my', '/s']
+			disallow: ['/auth', '/studio', '/my', '/admin', '/s?']
 		},
 		sitemap: `${SITE_URL}/sitemap.xml`
 	}

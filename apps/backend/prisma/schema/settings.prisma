@@ -16,7 +16,7 @@ model UserSettings {
 
   defaultQuality String  @default("1080p") @map("default_quality")
   autoplay       Boolean @default(true)
-  language       String  @default("English")
+  language       String  @default("en")
   dataSaver      Boolean @default(false) @map("data_saver")
   bufferSize     Int     @default(50) @map("buffer_size")
 

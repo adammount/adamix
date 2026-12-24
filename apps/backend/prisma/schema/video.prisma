@@ -12,6 +12,7 @@ model Video {
   viewsCount Int     @default(0) @map("views_count")
   duration   Int     @default(0)
   isPublic   Boolean @default(false) @map("is_public")
+  isBlocked  Boolean @default(false) @map("is_blocked")
 
   channel   Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
   channelId String  @map("channel_id")
@@ -21,13 +22,19 @@ model Video {
   tags       VideoTag[]     @relation("video_tags")
   categories Category[]     @relation("video_categories")
 
+  announcedAt DateTime? @map("announced_at")
+
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
   playlists Playlist[]
 
   watchHistories WatchHistory[]
+  reports        Report[]
 
+  @@index([channelId, createdAt])
+  @@index([isPublic, createdAt])
+  @@index([isPublic, viewsCount])
   @@map("video")
 }
 
@@ -42,10 +49,34 @@ model VideoComment {
   video   Video  @relation(fields: [videoId], references: [id], onDelete: Cascade)
   videoId String @map("video_id")
 
+  parent   VideoComment?  @relation("comment_replies", fields: [parentId], references: [id], onDelete: Cascade)
+  parentId String?        @map("parent_id")
+  replies  VideoComment[] @relation("comment_replies")
+
+  likes   CommentLike[]
+  reports Report[]
+
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
+  @@index([videoId, createdAt])
+  @@index([userId])
+  @@index([parentId])
   @@map("video_comment")
+}
+
+model CommentLike {
+  id String @id @default(cuid())
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId String @map("user_id")
+
+  comment   VideoComment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  commentId String       @map("comment_id")
+
+  @@unique([commentId, userId])
+  @@index([userId])
+  @@map("comment_like")
 }
 
 model VideoLike {
@@ -60,6 +91,8 @@ model VideoLike {
   createdAt DateTime @default(now()) @map("created_at")
 
   @@unique([userId, videoId])
+  @@index([videoId])
+  @@index([userId, createdAt])
   @@map("video_like")
 }
 

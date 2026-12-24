@@ -1,0 +1,9 @@
+model VideoProcessing {
+  fileName String @id @map("file_name")
+
+  attempts Int @default(0)
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("video_processing")
+}

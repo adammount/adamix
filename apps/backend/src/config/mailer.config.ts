@@ -18,6 +18,8 @@ export const getMailerConfig = async (
 		socketTimeout: 15000
 	},
 	defaults: {
-		from: '"htmllessons" <no-reply@htmllessons.ru>'
+		from:
+			configService.get('MAIL_FROM') ||
+			`"Adamix" <${configService.get('SMTP_LOGIN')}>`
 	}
 })

@@ -1,0 +1,13 @@
+model Feedback {
+  id String @id @default(cuid())
+
+  text String
+
+  user   User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+  userId String? @map("user_id")
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([userId])
+  @@map("feedback")
+}

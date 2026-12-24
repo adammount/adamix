@@ -1,13 +1,13 @@
-import { PrismaService } from '@/prisma.service'
+import { AuthModule } from '@/auth/auth.module'
+import { MediaModule } from '@/media/media.module'
+import { VideoModule } from '@/video/video.module'
 import { Module } from '@nestjs/common'
-import { ConfigModule } from '@nestjs/config'
 import { UserController } from './user.controller'
 import { UserService } from './user.service'
 
 @Module({
-	imports: [ConfigModule],
-	providers: [UserService, PrismaService],
-	controllers: [UserController],
-	exports: [UserService]
+	imports: [AuthModule, MediaModule, VideoModule],
+	providers: [UserService],
+	controllers: [UserController]
 })
 export class UserModule {}

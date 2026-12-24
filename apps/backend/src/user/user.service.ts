@@ -1,220 +1,187 @@
-import { PrismaService } from '@/prisma.service'
-import { getPaginationSkip, getTotalPages } from '@/utils/pagination.util'
-
-import { Injectable, NotFoundException } from '@nestjs/common'
-import { hash } from 'argon2'
+import { PUBLIC_VIDEO } from '@/video/video-visibility'
+import { EmailVerificationService } from '@/auth/email-verification.service'
+import { MediaCleanupService } from '@/media/media-cleanup.service'
+import { PrismaService } from '@/prisma/prisma.service'
+import { isDemoEmail } from '@/utils/demo-account.util'
+import {
+	getPageMeta,
+	getPageRange,
+	type IPageParams
+} from '@/utils/pagination.util'
+import { VIDEO_CARD_INCLUDE } from '@/video/video.include'
+import { VideoService } from '@/video/video.service'
+import {
+	BadRequestException,
+	ConflictException,
+	ForbiddenException,
+	Injectable,
+	NotFoundException
+} from '@nestjs/common'
+import { ConfigService } from '@nestjs/config'
+import { hash, verify } from 'argon2'
 import { randomUUID } from 'crypto'
-import { omit } from 'lodash'
 import { UpdateUserDto } from './dto/update-user.dto'
 
 @Injectable()
 export class UserService {
-	constructor(private readonly prisma: PrismaService) {}
+	constructor(
+		private readonly prisma: PrismaService,
+		private readonly videoService: VideoService,
+		private readonly emailVerification: EmailVerificationService,
+		private readonly mediaCleanup: MediaCleanupService,
+		private readonly configService: ConfigService
+	) {}
 
-	async byId(id: string) {
+	async getProfile(id: string) {
 		const user = await this.prisma.user.findUnique({
 			where: { id },
+			omit: { email: false, verificationToken: false, role: false },
 			include: {
-				likes: {
-					include: {
-						video: {
-							include: {
-								channel: {
-									include: {
-										user: true
-									}
-								}
-							}
-						}
-					}
-				},
 				channel: true,
-				subscriptions: {
-					include: {
-						user: true
-					}
-				}
+				subscriptions: { include: { user: true } }
 			}
 		})
 		if (!user) throw new NotFoundException('User not found')
 
-		return omit(user, ['password'])
+		const { verificationToken, ...profile } = user
+		return { ...profile, isEmailVerified: !verificationToken }
 	}
 
-	async getProfile(id: string) {
-		const user = await this.byId(id)
-
-		const subscribedVideos = await this.prisma.video.findMany({
-			where: {
-				channel: {
-					subscribers: {
-						some: {
-							id: id
-						}
-					}
-				}
-			},
-			include: {
-				channel: {
-					include: {
-						user: true,
-						_count: { select: { subscribers: true } }
-					}
-				},
-				likes: true
-			},
-			orderBy: {
-				createdAt: 'desc'
-			}
-		})
-
-		return {
-			...user,
-			subscribedVideos
-		}
+	async getSubscribedVideos(id: string, pagination: IPageParams) {
+		return this.videoService.getPublicPage(
+			{ channel: { subscribers: { some: { id } } } },
+			pagination
+		)
 	}
 
-	async getLikedVideos(id: string, page = 1, limit = 30) {
-		const skip = getPaginationSkip(page, limit)
+	async getLikedVideos(id: string, pagination: IPageParams) {
+		const where = { userId: id, video: PUBLIC_VIDEO }
 
 		const [likes, totalCount] = await Promise.all([
 			this.prisma.videoLike.findMany({
-				where: { userId: id },
-				include: {
-					video: {
-						include: {
-							channel: {
-								include: {
-									user: true,
-									_count: { select: { subscribers: true } }
-								}
-							}
-						}
-					}
-				},
-				orderBy: {
-					createdAt: 'desc'
-				},
-				skip,
-				take: limit
+				where,
+				include: { video: { include: VIDEO_CARD_INCLUDE } },
+				orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+				...getPageRange(pagination)
 			}),
-			this.prisma.videoLike.count({ where: { userId: id } })
+			this.prisma.videoLike.count({ where })
 		])
 
 		return {
-			count: totalCount,
-			page,
-			limit,
-			totalCount,
-			totalPages: getTotalPages(totalCount, limit),
-			videos: likes.map(like => ({
-				...like.video,
-				likedAt: like.createdAt
-			}))
+			videos: likes.map(({ video, createdAt }) => ({
+				...video,
+				likedAt: createdAt
+			})),
+			...getPageMeta(pagination, totalCount)
 		}
 	}
 
 	async updateProfile(
 		id: string,
-		{ channel, password, ...dto }: UpdateUserDto
+		{ channel, password, currentPassword, name, email }: UpdateUserDto
 	) {
-		const user = await this.prisma.user.findUnique({
-			where: { id }
+		const user = await this.prisma.user.findUniqueOrThrow({
+			where: { id },
+			select: {
+				email: true,
+				password: true,
+				channel: { select: { avatarUrl: true, bannerUrl: true } }
+			}
 		})
-		if (!user) throw new NotFoundException('User not found')
-		const isSameUser = await this.prisma.user.findUnique({
-			where: { email: dto.email }
-		})
+		const newEmail = email && email !== user.email ? email : undefined
 
-		if (isSameUser && String(id) !== String(isSameUser.id))
-			throw new NotFoundException('Email busy')
-
-		if (password) {
-			const hashPassword = await hash(password)
-			user.password = hashPassword
+		if (newEmail || password) {
+			this.ensureNotDemo(user.email)
+			await this.ensurePassword(user.password, currentPassword)
 		}
+		if (newEmail) await this.ensureEmailIsFree(newEmail)
+		if (channel) await this.ensureSlugIsFree(channel.slug, id)
 
-		const isEmailChanged = dto.email && dto.email !== user.email
-
-		const updated = await this.prisma.user.update({
+		await this.prisma.user.update({
 			where: { id },
 			data: {
-				password: user.password,
-				...dto,
-				...(isEmailChanged && { verificationToken: randomUUID() }),
+				name,
+				...(password && {
+					password: await hash(password),
+					sessions: { deleteMany: {} }
+				}),
+				...(newEmail && {
+					email: newEmail,
+					verificationToken: randomUUID()
+				}),
 				...(channel && {
-					channel: {
-						upsert: {
-							create: channel,
-							update: channel
-						}
-					}
+					channel: { upsert: { create: channel, update: channel } }
 				})
 			}
 		})
 
-		return omit(updated, ['password'])
+		if (newEmail) this.emailVerification.sendInBackground(id)
+		await this.mediaCleanup.removeUnused({
+			imageUrls: [user.channel?.avatarUrl, user.channel?.bannerUrl]
+		})
+
+		return this.getProfile(id)
 	}
 
-	async getCount() {
-		return this.prisma.user.count()
-	}
-
-	async getAll(searchTerm?: string) {
-		return this.prisma.user.findMany({
-			where: searchTerm
-				? {
-						email: {
-							contains: searchTerm,
-							mode: 'insensitive'
+	async deleteAccount(id: string, currentPassword: string) {
+		const { email, password, channel } =
+			await this.prisma.user.findUniqueOrThrow({
+				where: { id },
+				select: {
+					email: true,
+					password: true,
+					channel: {
+						select: {
+							avatarUrl: true,
+							bannerUrl: true,
+							videos: { select: { thumbnailUrl: true, videoFileName: true } }
 						}
 					}
-				: {},
-			select: {
-				email: true,
-				createdAt: true
-			},
-			orderBy: {
-				createdAt: 'desc'
-			}
-		})
-	}
-
-	async delete(id: string) {
-		return this.prisma.user.delete({
-			where: { id }
-		})
-	}
-
-	async toggleLike(videoId: string, userId: string) {
-		const videoExists = await this.prisma.video.findUnique({
-			where: { id: videoId }
-		})
-
-		if (!videoExists) {
-			throw new Error('Видео не найдено')
-		}
-
-		const isLiked = await this.prisma.videoLike.findFirst({
-			where: {
-				userId: userId,
-				videoId: videoId
-			}
-		})
-
-		if (isLiked) {
-			return this.prisma.videoLike.delete({
-				where: {
-					id: isLiked.id
 				}
 			})
-		}
+		this.ensureNotDemo(email)
+		await this.ensurePassword(password, currentPassword)
 
-		return this.prisma.videoLike.create({
-			data: {
-				userId: userId,
-				videoId: videoId
-			}
+		await this.prisma.user.delete({ where: { id } })
+
+		const videos = channel?.videos ?? []
+		await this.mediaCleanup.removeUnused({
+			imageUrls: [
+				channel?.avatarUrl,
+				channel?.bannerUrl,
+				...videos.map(({ thumbnailUrl }) => thumbnailUrl)
+			],
+			videoFileNames: videos.map(({ videoFileName }) => videoFileName)
 		})
+	}
+
+	private ensureNotDemo(email: string) {
+		if (isDemoEmail(this.configService, email)) {
+			throw new ForbiddenException('Demo accounts cannot be changed')
+		}
+	}
+
+	private async ensurePassword(passwordHash: string, password?: string) {
+		if (!password || !(await verify(passwordHash, password))) {
+			throw new BadRequestException('Current password is incorrect')
+		}
+	}
+
+	private async ensureEmailIsFree(email: string) {
+		const owner = await this.prisma.user.findUnique({
+			where: { email },
+			select: { id: true }
+		})
+		if (owner) throw new ConflictException('Email busy')
+	}
+
+	private async ensureSlugIsFree(slug: string, userId: string) {
+		const channel = await this.prisma.channel.findUnique({
+			where: { slug },
+			select: { userId: true }
+		})
+		if (channel && channel.userId !== userId) {
+			throw new ConflictException('Slug busy')
+		}
 	}
 }

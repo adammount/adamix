@@ -1,8 +1,8 @@
 {
 	"id": "/",
-	"name": "RED Video",
-	"short_name": "RED Video",
-	"description": "Best youtube's alternative platform.",
+	"name": "Adamix",
+	"short_name": "Adamix",
+	"description": "Watch, upload and share videos",
 	"lang": "en",
 	"dir": "ltr",
 	"start_url": "/",
@@ -10,8 +10,8 @@
 	"display": "standalone",
 	"display_override": ["window-controls-overlay", "standalone", "browser"],
 	"orientation": "any",
-	"theme_color": "#191B28",
-	"background_color": "#191B28",
+	"theme_color": "#0e181d",
+	"background_color": "#0e181d",
 	"categories": ["entertainment", "video", "social"],
 	"icons": [
 		{
@@ -39,14 +39,14 @@
 			"sizes": "1920x1037",
 			"type": "image/png",
 			"form_factor": "wide",
-			"label": "RED Video on desktop"
+			"label": "Adamix on desktop"
 		},
 		{
 			"src": "/images/screen-mob.png",
 			"sizes": "399x874",
 			"type": "image/png",
 			"form_factor": "narrow",
-			"label": "RED Video on mobile"
+			"label": "Adamix on mobile"
 		}
 	],
 	"shortcuts": [

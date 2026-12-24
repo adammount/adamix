@@ -19,10 +19,8 @@
 				"name": "next"
 			}
 		],
-		"baseUrl": "src",
 		"paths": {
-			"@/ui/*": ["components/ui/*"],
-			"@/*": ["./*"]
+			"@/*": ["./src/*"]
 		},
 		"target": "ES2017"
 	},

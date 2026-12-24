@@ -27,7 +27,7 @@ services:
       PORT: 4200
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?schema=public
       JWT_SECRET: ${JWT_SECRET}
-      SEED_KEEP_DATA: ${SEED_KEEP_DATA:-false}
+      SEED_KEEP_DATA: ${SEED_KEEP_DATA:-true}
       CLIENT_URL: ${CLIENT_URL}
       API_URL: ${API_URL}
       COOKIE_DOMAIN: ${COOKIE_DOMAIN:-}
@@ -35,11 +35,19 @@ services:
       SMTP_PASSWORD: ${SMTP_PASSWORD}
       SMTP_SERVER: ${SMTP_SERVER}
       SMTP_LOGIN: ${SMTP_LOGIN}
-    volumes:
-      - videos:/repo/apps/backend/uploads/videos
-      - avatars:/repo/apps/backend/uploads/avatars
-      - banners:/repo/apps/backend/uploads/banners
-      - thumbnails:/repo/apps/backend/uploads/thumbnails
+      MAIL_FROM: ${MAIL_FROM:-}
+      DEMO_EMAIL_DOMAIN: ${DEMO_EMAIL_DOMAIN:-test.com}
+      S3_ENDPOINT: ${S3_ENDPOINT:?}
+      S3_BUCKET: ${S3_BUCKET:?}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?}
+      S3_REGION: ${S3_REGION:-ru-central1}
+      S3_PREFIX: ${S3_PREFIX:-adamix}
+      RECONCILIATION_ENABLED: ${RECONCILIATION_ENABLED:-true}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      ADMIN_EMAILS: ${ADMIN_EMAILS:-}
+      TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}
     depends_on:
       db:
         condition: service_healthy
@@ -89,7 +97,3 @@ networks:
 
 volumes:
   pgdata:
-  videos:
-  avatars:
-  banners:
-  thumbnails:
