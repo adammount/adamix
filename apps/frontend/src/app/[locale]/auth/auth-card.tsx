@@ -20,7 +20,7 @@ export function AuthCard({ title, children }: Props) {
 		<main className='relative flex min-h-screen items-center justify-center overflow-hidden px-[16rem]'>
 			<BackgroundBlobs />
 
-			<div className='animate-page-in relative flex w-[400rem] max-w-full flex-col gap-[24rem] rounded-[40rem] border border-white-15 bg-surface p-[32rem] backdrop-blur-[16rem]'>
+			<div className='animate-page-in relative flex w-[400rem] max-w-full flex-col gap-[24rem] rounded-[40rem] border border-white-15 bg-surface p-[32rem]'>
 				<Link
 					href={PAGE.HOME}
 					title={t('common.close')}

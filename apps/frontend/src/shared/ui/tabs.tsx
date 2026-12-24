@@ -30,7 +30,7 @@ export function Tabs<T extends string>({ label, tabs, active, onChange }: Props<
 					onClick={() => onChange(id)}
 					aria-pressed={active === id}
 					className={cn(
-						'transition-base flex h-[28rem] shrink-0 items-center gap-[8rem] rounded-[24rem] border border-white-15 px-[17rem] text-[12rem] font-semibold backdrop-blur-[8rem] md:h-[36rem] md:px-[21rem] md:text-[14rem]',
+						'transition-base flex h-[28rem] shrink-0 items-center gap-[8rem] rounded-[24rem] border border-white-15 px-[17rem] text-[12rem] font-semibold md:h-[36rem] md:px-[21rem] md:text-[14rem]',
 						active === id
 							? 'border-accent/60 bg-accent/15 text-white'
 							: 'text-white-60 hover-desktop:bg-surface hover-desktop:text-white'

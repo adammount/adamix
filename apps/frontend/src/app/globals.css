@@ -277,7 +277,7 @@ textarea:disabled {
 }
 
 @utility glass {
-	@apply border border-white-15 bg-surface backdrop-blur-[8rem];
+	@apply border border-white-15 bg-surface;
 }
 
 @utility glass-strong {
@@ -304,7 +304,7 @@ textarea:disabled {
 }
 
 @utility glass-pill {
-	@apply transition-base not-disabled:hover-desktop:bg-surface-hover not-disabled:active:scale-[0.97] flex h-[44rem] items-center gap-[8rem] rounded-[24rem] border border-white-15 bg-surface px-[21rem] text-[14rem] text-white backdrop-blur-[8rem];
+	@apply transition-base not-disabled:hover-desktop:bg-surface-hover not-disabled:active:scale-[0.97] flex h-[44rem] items-center gap-[8rem] rounded-[24rem] border border-white-15 bg-surface px-[21rem] text-[14rem] text-white;
 }
 
 @utility focus-ring-within {
@@ -351,11 +351,11 @@ textarea:disabled {
 }
 
 @utility glass-icon-btn {
-	@apply transition-fast not-disabled:active:scale-[0.92] flex size-[36rem] items-center justify-center rounded-full border border-white-15 bg-surface backdrop-blur-[8rem];
+	@apply transition-fast not-disabled:active:scale-[0.92] flex size-[36rem] items-center justify-center rounded-full border border-white-15 bg-surface;
 }
 
 @utility glass-action {
-	@apply transition-base disabled-state not-disabled:hover-desktop:bg-surface-hover not-disabled:active:scale-[0.97] rounded-[24rem] border border-white-25 bg-surface px-[24rem] py-[12rem] text-[14rem] font-semibold text-white backdrop-blur-[8rem];
+	@apply transition-base disabled-state not-disabled:hover-desktop:bg-surface-hover not-disabled:active:scale-[0.97] rounded-[24rem] border border-white-25 bg-surface px-[24rem] py-[12rem] text-[14rem] font-semibold text-white;
 }
 
 @utility primary-action {

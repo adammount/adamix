@@ -28,7 +28,7 @@ export function VideoChannel({ video }: { video: ISingleVideo }) {
 	const { preview, hasMore } = processHtmlContent(description, PREVIEW_PARAGRAPHS)
 
 	return (
-		<div className='flex flex-col gap-[12rem] rounded-[24rem] border border-white-15 bg-surface px-[13rem] py-[17rem] backdrop-blur-[16rem] md:rounded-[40rem] md:p-[25rem]'>
+		<div className='flex flex-col gap-[12rem] rounded-[24rem] border border-white-15 bg-surface px-[13rem] py-[17rem] md:rounded-[40rem] md:p-[25rem]'>
 			<div className='flex items-start justify-between'>
 				<Link
 					href={PAGE.CHANNEL(channel.slug)}

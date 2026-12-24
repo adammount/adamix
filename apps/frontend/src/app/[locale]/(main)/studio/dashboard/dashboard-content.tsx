@@ -67,7 +67,7 @@ export function DashboardContent() {
 					</div>
 
 					<div className='contents md:flex md:w-[300rem] md:shrink-0 md:flex-col md:gap-[12rem]'>
-						<div className='order-2 flex flex-col gap-[16rem] rounded-[24rem] border border-white-15 bg-surface px-[13rem] py-[17rem] backdrop-blur-[8rem] md:order-none md:p-[21rem]'>
+						<div className='order-2 flex flex-col gap-[16rem] rounded-[24rem] border border-white-15 bg-surface px-[13rem] py-[17rem] md:order-none md:p-[21rem]'>
 							<h2 className='font-heading text-[18rem] font-bold text-white-60'>
 								{t('dashboard.analytics')}
 							</h2>

@@ -24,7 +24,7 @@ export function ChannelAbout({ channel }: { channel: IChannelDetail }) {
 
 	return (
 		<div className='grid grid-cols-1 gap-[16rem] md:grid-cols-3 md:gap-[32rem]'>
-			<div className='glass flex flex-col gap-[12rem] rounded-[24rem] px-[13rem] py-[17rem] backdrop-blur-[16rem] md:col-span-2 md:rounded-[40rem] md:p-[25rem]'>
+			<div className='glass flex flex-col gap-[12rem] rounded-[24rem] px-[13rem] py-[17rem] md:col-span-2 md:rounded-[40rem] md:p-[25rem]'>
 				<div className='flex items-start justify-between'>
 					<div className='flex items-center gap-[12rem]'>
 						<ChannelAvatar channel={channel} />

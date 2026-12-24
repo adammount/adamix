@@ -24,7 +24,7 @@ export function VideoAside({ video }: { video: ISingleVideo }) {
 	return (
 		<aside
 			aria-label={t('video.similar')}
-			className='mx-[8rem] flex shrink-0 flex-col self-stretch overflow-hidden rounded-[24rem] border border-white-15 bg-white-15 backdrop-blur-[16rem] md:mx-0 md:w-[360rem] md:self-auto md:rounded-[40rem]'
+			className='mx-[8rem] flex shrink-0 flex-col self-stretch overflow-hidden rounded-[24rem] border border-white-15 bg-white-15 md:mx-0 md:w-[360rem] md:self-auto md:rounded-[40rem]'
 		>
 			<div className='flex items-center justify-between px-[12rem] pb-[12rem] pt-[16rem] md:p-[16rem]'>
 				<span className='font-heading text-[18rem] text-white'>{t('video.autoplay')}</span>

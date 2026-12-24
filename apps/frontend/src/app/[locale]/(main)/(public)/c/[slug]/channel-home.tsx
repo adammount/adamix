@@ -58,7 +58,7 @@ export function ChannelHome({ videos }: { videos: IVideo[] }) {
 	return (
 		<div className='grid grid-cols-1 items-start gap-[16rem] md:grid-cols-3 md:gap-[32rem]'>
 			<div className='md:col-span-2'>
-				<div className='glass flex flex-col gap-[12rem] rounded-[24rem] p-[13rem] backdrop-blur-[16rem] md:flex-row md:gap-[16rem] md:rounded-[40rem] md:p-[17rem]'>
+				<div className='glass flex flex-col gap-[12rem] rounded-[24rem] p-[13rem] md:flex-row md:gap-[16rem] md:rounded-[40rem] md:p-[17rem]'>
 					<Link
 						href={PAGE.VIDEO(featured.publicId)}
 						className='group relative aspect-video w-full shrink-0 overflow-hidden rounded-[20rem] md:aspect-auto md:h-[236rem] md:w-[420rem] md:rounded-[24rem]'

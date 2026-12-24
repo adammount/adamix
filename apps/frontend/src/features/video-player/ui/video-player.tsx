@@ -24,7 +24,7 @@ export function VideoPlayer(props: IVideoPlayerProps) {
 	return (
 		<div
 			ref={containerRef}
-			className='relative bg-surface backdrop-blur-[16rem] md:rounded-[40rem] md:border md:border-white-15'
+			className='relative bg-surface md:rounded-[40rem] md:border md:border-white-15'
 		>
 			{state.isLightingMode && (
 				<video

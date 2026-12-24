@@ -43,7 +43,7 @@ export function LatestVideo({ dashboard }: { dashboard: IDashboard }) {
 					<PlayOverlay />
 				</Link>
 
-				<div className='flex min-w-0 flex-1 flex-col gap-[16rem] rounded-[16rem] border border-white-15 bg-surface p-[17rem] backdrop-blur-[10rem] md:rounded-[32rem]'>
+				<div className='flex min-w-0 flex-1 flex-col gap-[16rem] rounded-[16rem] border border-white-15 bg-surface p-[17rem] md:rounded-[32rem]'>
 					<div className='flex flex-col gap-[2rem]'>
 						<h3 className='font-heading text-[18rem] font-bold text-white'>
 							{t('dashboard.allVideos')}

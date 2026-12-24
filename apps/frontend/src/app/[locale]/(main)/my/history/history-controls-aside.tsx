@@ -32,7 +32,7 @@ export function HistoryControlsAside({ count, searchTerm, onSearch, onClear, isC
 				type='button'
 				onClick={onClear}
 				disabled={isClearing || !count}
-				className='flex h-[36rem] items-center gap-[12rem] self-start rounded-[24rem] border border-white-15 bg-surface px-[17rem] text-[12rem] text-white-60 backdrop-blur-[8rem] transition-fast hover-desktop:text-white disabled-state md:h-[44rem] md:w-full md:justify-between md:gap-0 md:self-auto md:px-[17rem] md:text-[14rem]'
+				className='flex h-[36rem] items-center gap-[12rem] self-start rounded-[24rem] border border-white-15 bg-surface px-[17rem] text-[12rem] text-white-60 transition-fast hover-desktop:text-white disabled-state md:h-[44rem] md:w-full md:justify-between md:gap-0 md:self-auto md:px-[17rem] md:text-[14rem]'
 			>
 				<span>{t('history.clear')}</span>
 				<Trash2

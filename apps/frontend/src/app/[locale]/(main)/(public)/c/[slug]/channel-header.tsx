@@ -48,7 +48,7 @@ export function ChannelHeader({ channel }: { channel: IChannelDetail }) {
 
 			<div className='relative z-10 -mt-[44rem] flex flex-col gap-[8rem] px-[8rem] md:-mt-[44rem] md:flex-row md:items-end md:justify-between md:px-[16rem]'>
 				<div className='flex items-end gap-[8rem] md:gap-[16rem]'>
-					<div className='size-[64rem] shrink-0 rounded-full border-4 border-white-25 bg-bg p-[4rem] backdrop-blur-[8rem] md:size-[128rem] md:border-[10rem] md:p-[10rem]'>
+					<div className='size-[64rem] shrink-0 rounded-full border-4 border-white-25 bg-bg p-[4rem] md:size-[128rem] md:border-[10rem] md:p-[10rem]'>
 						<div className='relative size-full overflow-hidden rounded-full'>
 							<Image
 								src={getAvatarUrl(channel.avatarUrl, channel.slug, 128)}

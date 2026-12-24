@@ -13,9 +13,9 @@ interface BaseProps {
 
 const variants = {
 	gradient:
-		'h-[46rem] justify-center gap-[8rem] rounded-full border border-white-15 bg-gradient-to-l from-white-15/15 via-white-15 to-accent/15 px-[21rem] text-white backdrop-blur-[8rem] not-disabled:hover-desktop:brightness-110',
+		'h-[46rem] justify-center gap-[8rem] rounded-full border border-white-15 bg-gradient-to-l from-white-15/15 via-white-15 to-accent/15 px-[21rem] text-white not-disabled:hover-desktop:brightness-110',
 	solid:
-		'h-[46rem] justify-center gap-[8rem] rounded-full border border-white-15 bg-surface px-[21rem] text-white-60 backdrop-blur-[8rem] not-disabled:hover-desktop:bg-surface-hover not-disabled:hover-desktop:text-white',
+		'h-[46rem] justify-center gap-[8rem] rounded-full border border-white-15 bg-surface px-[21rem] text-white-60 not-disabled:hover-desktop:bg-surface-hover not-disabled:hover-desktop:text-white',
 	ghost: 'gap-[16rem] px-[8rem] py-[4rem] text-white-60 not-disabled:hover-desktop:text-white'
 }
 

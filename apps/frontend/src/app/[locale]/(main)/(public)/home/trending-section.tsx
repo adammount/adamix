@@ -27,7 +27,7 @@ export function TrendingSection({ videos }: { videos: IVideo[] }) {
 	if (!videos.length) return null
 
 	return (
-		<section className='glass flex flex-col gap-[16rem] rounded-[24rem] py-[17rem] backdrop-blur-[16rem] md:gap-[20rem] md:rounded-[40rem] md:py-[25rem]'>
+		<section className='glass flex flex-col gap-[16rem] rounded-[24rem] py-[17rem] md:gap-[20rem] md:rounded-[40rem] md:py-[25rem]'>
 			<div className='flex items-center justify-between px-[13rem] md:px-[25rem]'>
 				<h2 className='font-heading text-[18rem] text-white/80'>{t('nav.trending')}</h2>
 				<div className='flex items-center gap-[16rem]'>

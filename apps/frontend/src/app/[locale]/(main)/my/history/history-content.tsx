@@ -58,7 +58,7 @@ export function HistoryContent() {
 									onClick={() => removeVideo(item.video.id)}
 									title={t('history.remove')}
 									aria-label={t('history.removeVideo', { title: item.video.title })}
-									className='glass-icon-btn absolute right-[16rem] top-[16rem] text-white-60 hover-desktop:text-white md:right-0 md:top-1/2 md:-translate-y-1/2'
+									className='glass-icon-btn backdrop-blur-[8rem] absolute right-[16rem] top-[16rem] text-white-60 hover-desktop:text-white md:right-0 md:top-1/2 md:-translate-y-1/2'
 								>
 									<X
 										className='size-[16rem]'

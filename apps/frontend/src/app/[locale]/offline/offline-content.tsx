@@ -7,7 +7,7 @@ export function OfflineContent() {
 	const t = useTranslations()
 	return (
 		<div className='flex min-h-[60vh] w-full flex-col items-center justify-center gap-[16rem] text-center'>
-			<div className='flex size-[64rem] items-center justify-center rounded-full border border-white-15 bg-surface backdrop-blur-[8rem] md:size-[80rem]'>
+			<div className='flex size-[64rem] items-center justify-center rounded-full border border-white-15 bg-surface md:size-[80rem]'>
 				<WifiOff
 					className='size-[28rem] text-white-60 md:size-[36rem]'
 					aria-hidden='true'
