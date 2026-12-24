@@ -1,8 +1,8 @@
 import type { Locale } from '@/i18n/locale'
 import ActionEmail, { type IActionEmailProps } from '@email/action.email'
-import { MailerService } from '@nestjs-modules/mailer'
-import { Injectable } from '@nestjs/common'
+import { Inject, Injectable } from '@nestjs/common'
 import { render } from '@react-email/render'
+import { EMAIL_PROVIDER, type EmailProvider } from './email.provider'
 import {
 	NOTIFICATION_TEXTS,
 	PASSWORD_RESET_TEXTS,
@@ -17,7 +17,9 @@ interface INotificationContent {
 
 @Injectable()
 export class EmailService {
-	constructor(private readonly mailerService: MailerService) {}
+	constructor(
+		@Inject(EMAIL_PROVIDER) private readonly provider: EmailProvider
+	) {}
 
 	sendVerification(to: string, url: string, locale: Locale) {
 		return this.send(to, { ...VERIFICATION_TEXTS[locale], url })
@@ -32,7 +34,7 @@ export class EmailService {
 	}
 
 	private async send(to: string, props: IActionEmailProps) {
-		return this.mailerService.sendMail({
+		return this.provider.send({
 			to,
 			subject: props.title,
 			html: await render(ActionEmail(props))

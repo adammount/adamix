@@ -1,6 +1,7 @@
 import { isDev } from '@/utils/is-dev.util'
 import { MailerOptions } from '@nestjs-modules/mailer'
 import { ConfigService } from '@nestjs/config'
+import { getEmailSender } from './email-sender.config'
 
 export const getMailerConfig = async (
 	configService: ConfigService
@@ -25,9 +26,7 @@ export const getMailerConfig = async (
 			socketTimeout: 15000
 		},
 		defaults: {
-			from:
-				configService.get('MAIL_FROM') ||
-				`"Adamix" <${configService.get('SMTP_LOGIN')}>`
+			from: getEmailSender(configService)
 		}
 	}
 }
